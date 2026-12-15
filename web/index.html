@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stickman Prototype — Browser / Mac</title>
+<link rel="stylesheet" href="./style.css">
+<!--
+  No build step. Serve the PROJECT ROOT (not web/) so ../src, ../assets,
+  ../samples and ../prompts resolve:
+      python3 -m http.server 8000        # from the project root
+      open http://localhost:8000/web/
+
+  CDN ESM imports only, loaded lazily via dynamic import() so the preview
+  still works offline / if a CDN is down:
+    kokoro-js 1.2.1 (same version as package.json) — browser TTS
+    mediabunny (latest) — WebCodecs MP4 export
+  The animation engine itself is imported from ../src/*.mjs, unchanged.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "kokoro-js": "https://esm.sh/kokoro-js@1.2.1",
+    "mediabunny": "https://esm.sh/mediabunny"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Stickman Prototype <span class="sub">browser / Mac dev page — zero paid APIs</span></h1>
+  <p id="capLine" class="caps">checking browser capabilities…</p>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="canvasWrap">
+      <canvas id="preview" width="1080" height="1920"></canvas>
+    </div>
+    <div class="transport">
+      <button id="playBtn" disabled>▶ Play</button>
+      <button id="restartBtn" disabled>⏮ Restart</button>
+      <input id="scrub" type="range" min="0" max="0" step="0.01" value="0" disabled>
+      <span id="timeLabel">0.0 / 0.0s</span>
+    </div>
+    <p id="durSource" class="note">No storyboard loaded yet.</p>
+    <fieldset class="styles">
+      <legend>Style (same storyboard, three themes)</legend>
+      <label><input type="radio" name="style" value="bw"> B&amp;W hand-drawn</label>
+      <label><input type="radio" name="style" value="color" checked> Color</label>
+      <label><input type="radio" name="style" value="whiteboard"> Whiteboard</label>
+    </fieldset>
+    <ol id="sceneList" class="scenes"></ol>
+  </section>
+
+  <section class="panel">
+    <h2>1 · Storyboard</h2>
+    <p class="note">Drop a storyboard <code>.json</code> anywhere on this page, pick a file, paste JSON, or load the bundled sample.</p>
+    <div class="row">
+      <input id="fileInput" type="file" accept=".json,application/json">
+      <button id="loadSampleBtn">Load samples/storyboard-30s.json</button>
+    </div>
+    <textarea id="pasteArea" rows="6" spellcheck="false" placeholder='Paste storyboard JSON here, then click "Load pasted JSON"'></textarea>
+    <div class="row"><button id="loadPasteBtn">Load pasted JSON</button></div>
+    <p id="sbStatus" class="status"></p>
+    <pre id="sbErrors" class="errors" hidden></pre>
+
+    <h2>2 · Voice (Kokoro, in-browser)</h2>
+    <p class="note">First use downloads the Kokoro-82M model from Hugging Face
+      (WebGPU/fp32 ≈310&nbsp;MB if available, else WASM/q8 ≈90&nbsp;MB) and the
+      browser caches it. Scene durations then switch from word-count estimates
+      to measured audio lengths.</p>
+    <div class="row">
+      <label>Voice
+        <select id="voiceSel">
+          <option value="af_heart" selected>af_heart (US female, grade A)</option>
+          <option value="af_bella">af_bella (US female, A−)</option>
+          <option value="am_michael">am_michael (US male, C+)</option>
+          <option value="bf_emma">bf_emma (UK female, B−)</option>
+        </select>
+      </label>
+      <button id="ttsBtn" disabled>Synthesize voice for all scenes</button>
+    </div>
+    <p id="ttsStatus" class="status"></p>
+
+    <h2>3 · Sound effects (synthesized, no audio files)</h2>
+    <div class="row">
+      <label><input id="sfxToggle" type="checkbox" checked> SFX on prop / text / diagram events</label>
+      <label>Volume <input id="sfxVol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+    </div>
+
+    <h2>4 · Export MP4 (Mediabunny / WebCodecs)</h2>
+    <p class="note">1080×1920, 30fps, H.264 + AAC, voice + SFX mixed offline.
+      Needs a browser with WebCodecs video encoding (Chrome recommended;
+      Safari support is partial — the page checks and tells you).</p>
+    <div class="row">
+      <button id="exportBtn" disabled>Export MP4</button>
+      <button id="exportCancelBtn" hidden>Cancel export</button>
+    </div>
+    <progress id="exportProgress" max="1" value="0" hidden></progress>
+    <p id="exportStatus" class="status"></p>
+
+    <h2>5 · Generate storyboard with Ollama (local LLM)</h2>
+    <p class="note">Calls <code>http://localhost:11434/api/chat</code> with the
+      prompt from <code>prompts/storyboard-prompt.md</code>. Ollama must be
+      running and allow this page's origin — see <code>docs/mac-setup.md</code>
+      (CORS / <code>OLLAMA_ORIGINS</code>).</p>
+    <div class="row">
+      <label>Mode
+        <select id="ollamaMode">
+          <option value="topic" selected>topic (invent narration)</option>
+          <option value="script">script (use my narration)</option>
+        </select>
+      </label>
+      <label>Model <input id="ollamaModel" type="text" value="qwen3:8b" size="12"></label>
+    </div>
+    <textarea id="ollamaInput" rows="4" placeholder="Topic, e.g. why phone batteries die faster in winter — or paste a full script in script mode"></textarea>
+    <div class="row">
+      <button id="ollamaBtn">Generate storyboard</button>
+      <button id="ollamaRetryBtn" hidden>Retry: ask model to fix its JSON</button>
+    </div>
+    <p id="ollamaStatus" class="status"></p>
+    <details>
+      <summary>Last raw model reply</summary>
+      <pre id="ollamaRaw" class="raw"></pre>
+    </details>
+  </section>
+</main>
+
+<div id="dropHint" hidden>Drop storyboard JSON to load it</div>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

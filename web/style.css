@@ -1,0 +1,34 @@
+:root { color-scheme: light dark; --line: #8886; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px 20px 40px; }
+header h1 { font-size: 20px; margin: 0 0 2px; }
+header .sub { font-weight: 400; font-size: 14px; opacity: .7; }
+.caps { font-size: 12.5px; opacity: .75; margin: 0 0 14px; }
+main { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.stage { flex: 0 1 420px; }
+.panel { flex: 1 1 420px; min-width: 320px; max-width: 760px; }
+.panel h2 { font-size: 15px; margin: 22px 0 6px; border-top: 1px solid var(--line); padding-top: 14px; }
+.panel h2:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.canvasWrap { background: #222; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+canvas#preview { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; }
+.transport { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.transport input[type="range"] { flex: 1; }
+#timeLabel { font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+.styles { border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; display: flex; gap: 14px; flex-wrap: wrap; }
+.styles legend { font-size: 12px; opacity: .75; padding: 0 4px; }
+.scenes { font-size: 12.5px; line-height: 1.5; padding-left: 20px; opacity: .9; }
+.scenes .src-tts { color: #2e9e62; }
+.scenes .src-est { color: #d97706; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 12.5px; }
+.note { font-size: 12.5px; opacity: .8; line-height: 1.45; }
+.status { font-size: 13px; min-height: 1.2em; white-space: pre-wrap; }
+.errors { background: #d6454122; border: 1px solid #d64541; border-radius: 8px; padding: 10px; font-size: 12.5px; white-space: pre-wrap; }
+.raw { max-height: 260px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+button { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+button:disabled { opacity: .45; cursor: default; }
+progress { width: 100%; }
+#dropHint { position: fixed; inset: 12px; border: 3px dashed #3e7cb1; border-radius: 16px;
+  display: flex; align-items: center; justify-content: center; font-size: 22px;
+  background: #3e7cb122; pointer-events: none; z-index: 10; }
+#dropHint[hidden] { display: none; }

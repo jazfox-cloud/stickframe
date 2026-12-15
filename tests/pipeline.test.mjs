@@ -1,0 +1,305 @@
+// Plain-node tests (no framework): node tests/pipeline.test.mjs
+// Covers statistics-integrity validation, the Ollama client error paths,
+// and the auto pipeline repair loop with a mock Ollama (fetchImpl) +
+// stub renderer. Live Qwen3 inference is Mac-only and NOT tested here.
+
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { validateStoryboard, validateSourceRecord, containsStatisticToken } from '../src/storyboard.mjs';
+import { ollamaChat, ollamaHealth } from '../src/ollama.mjs';
+import { autoGenerate, parseStoryboardJson, CATALOGS } from '../src/pipeline.mjs';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+let passed = 0;
+function ok(name, fn) {
+  return Promise.resolve().then(fn).then(
+    () => { passed++; console.log(`ok - ${name}`); },
+    (e) => { console.error(`FAIL - ${name}\n  ${e.message}`); process.exitCode = 1; throw e; });
+}
+
+const SOURCE = {
+  name: 'Example Journal of Examples',
+  url: 'https://example.org/study',
+  value: '85% of participants forgot the name',
+  checkedAt: '2026-12-14',
+};
+
+function board(diagram, action = 'explain') {
+  return {
+    version: 1,
+    title: 'Test Board',
+    characters: { narrator: { look: { hair: 'spiky', shirt: 'blue' } } },
+    scenes: [{
+      narration: 'Here is the thing nobody tells you about names.',
+      background: 'plain',
+      diagram,
+      characters: [{
+        id: 'narrator', x: 360, facing: 1,
+        actions: [{ action, at: 0 }],
+        expressions: [{ expression: 'happy', at: 0 }],
+      }],
+    }],
+  };
+}
+const chart = (extra = {}) => ({
+  type: 'bar-chart', x: 600, y: 660,
+  items: [{ label: 'Their face', value: 85 }, { label: 'Their name', value: 15 }],
+  ...extra,
+});
+const errorsOf = (sb) => {
+  try { validateStoryboard(sb, CATALOGS); return []; }
+  catch (e) { return e.message.split('\n').filter((l) => l.startsWith('- ')); }
+};
+
+// ---------------------------------------------------------- validator
+await ok('validator: sourced:true alone is rejected with repair guidance', () => {
+  const errs = errorsOf(board(chart({ sourced: true })));
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /"sourced": true alone is not accepted/);
+  assert.match(errs[0], /source record/);
+  assert.match(errs[0], /qualitative/);
+});
+
+await ok('validator: numeric chart without any source is rejected', () => {
+  assert.equal(errorsOf(board(chart())).length, 1);
+  assert.equal(errorsOf(board({ ...chart(), type: 'donut' })).length, 1);
+});
+
+await ok('validator: full source record is accepted', () => {
+  assert.deepEqual(errorsOf(board(chart({ source: SOURCE }))), []);
+  assert.deepEqual(validateSourceRecord(SOURCE), []);
+});
+
+await ok('validator: incomplete / malformed source records are rejected', () => {
+  assert.ok(validateSourceRecord(null).length > 0);
+  assert.ok(validateSourceRecord({ ...SOURCE, url: 'not-a-url' }).some((p) => p.includes('source.url')));
+  assert.ok(validateSourceRecord({ ...SOURCE, url: 'ftp://example.org' }).some((p) => p.includes('source.url')));
+  assert.ok(validateSourceRecord({ ...SOURCE, checkedAt: '14/12/2026' }).some((p) => p.includes('checkedAt')));
+  assert.ok(validateSourceRecord({ ...SOURCE, checkedAt: '2026-02-30' }).some((p) => p.includes('checkedAt')));
+  assert.ok(validateSourceRecord({ ...SOURCE, value: '' }).some((p) => p.includes('source.value')));
+  assert.ok(errorsOf(board(chart({ source: { name: 'X' } }))).length > 0);
+});
+
+await ok('validator: qualitative chart is accepted (no numbers shown)', () => {
+  assert.deepEqual(errorsOf(board(chart({ qualitative: true }))), []);
+});
+
+await ok('validator: qualitative chart label smuggling a % is rejected', () => {
+  const d = chart({ qualitative: true });
+  d.items = [{ label: '85% face', value: 85 }, { label: 'Name', value: 15 }];
+  assert.equal(errorsOf(board(d)).length, 1);
+});
+
+await ok('validator: callout "85%" without source is rejected, with source accepted', () => {
+  assert.equal(errorsOf(board({ type: 'callout', text: '85%' })).length, 1);
+  assert.deepEqual(errorsOf(board({ type: 'callout', text: '85%', source: SOURCE })), []);
+  assert.equal(errorsOf(board({ type: 'callout', text: '10000 hours' })).length, 1);
+  assert.equal(errorsOf(board({ type: 'callout', text: '2.5x faster' })).length, 1);
+});
+
+await ok('validator: callout rhetorical small numbers / words are accepted', () => {
+  assert.deepEqual(errorsOf(board({ type: 'callout', text: '3 SECONDS' })), []);
+  assert.deepEqual(errorsOf(board({ type: 'callout', text: 'UNIMPORTANT' })), []);
+  assert.equal(containsStatisticToken('DAY 1'), false);
+  assert.equal(containsStatisticToken('85%'), true);
+});
+
+await ok('validator: attention-split qualitative words accepted, % caption rejected', () => {
+  const good = {
+    type: 'attention-split', x: 600, y: 660,
+    items: [
+      { label: 'Their face', level: 0.92, caption: 'almost everything' },
+      { label: 'Their name', level: 0.08, caption: 'almost nothing' },
+    ],
+  };
+  assert.deepEqual(errorsOf(board(good)), []);
+  const bad = structuredClone(good);
+  bad.items[0].caption = '85% of attention';
+  const errs = errorsOf(board(bad));
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /attention-split caption/);
+  const badDigits = structuredClone(good);
+  badDigits.items[1].caption = 'only 15 left';
+  assert.equal(errorsOf(board(badDigits)).length, 1);
+});
+
+await ok('validator: thought-bubble anchor must be a cast id', () => {
+  assert.deepEqual(errorsOf(board({ type: 'thought-bubble', text: 'Hmm', anchor: 'narrator' })), []);
+  assert.equal(errorsOf(board({ type: 'thought-bubble', text: 'Hmm', anchor: 'ghost' })).length, 1);
+});
+
+await ok('validator: V1 sample still fails, V2 sample still passes', () => {
+  const v1 = JSON.parse(readFileSync(path.join(ROOT, 'samples/storyboard-30s.json'), 'utf8'));
+  const v2 = JSON.parse(readFileSync(path.join(ROOT, 'samples/storyboard-v2.json'), 'utf8'));
+  assert.ok(errorsOf(v1).length > 0, 'V1 unsourced 85/15 chart must fail');
+  assert.deepEqual(errorsOf(v2), [], 'V2 attention-split board must pass');
+});
+
+await ok('parseStoryboardJson strips fences and rejects malformed JSON', () => {
+  assert.deepEqual(parseStoryboardJson('```json\n{"a":1}\n```'), { a: 1 });
+  assert.deepEqual(parseStoryboardJson('Here you go: {"a":2} hope it helps'), { a: 2 });
+  assert.throws(() => parseStoryboardJson('not json at all'), /not valid JSON/);
+});
+
+// ---------------------------------------------------------- ollama client
+const ollamaReply = (content) => ({
+  ok: true, status: 200,
+  text: async () => JSON.stringify({
+    model: 'qwen3:8b', message: { role: 'assistant', content },
+    total_duration: 2_500_000_000, eval_count: 321, prompt_eval_count: 123,
+  }),
+  json: async () => ({}),
+});
+
+await ok('ollama: chat posts format=json stream=false and parses timings', async () => {
+  let seen;
+  const fetchImpl = async (url, opts) => { seen = { url, body: JSON.parse(opts.body) }; return ollamaReply('{"ok":true}'); };
+  const r = await ollamaChat({ messages: [{ role: 'user', content: 'hi' }], fetchImpl });
+  assert.equal(seen.url, 'http://localhost:11434/api/chat');
+  assert.equal(seen.body.model, 'qwen3:8b');
+  assert.equal(seen.body.format, 'json');
+  assert.equal(seen.body.stream, false);
+  assert.equal(r.content, '{"ok":true}');
+  assert.equal(r.evalCount, 321);
+  assert.equal(r.totalDurationMs, 2500);
+});
+
+await ok('ollama: connection refused gives the ollama serve (Mac) message', async () => {
+  const fetchImpl = async () => {
+    const e = new TypeError('fetch failed');
+    e.cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:11434'), { code: 'ECONNREFUSED' });
+    throw e;
+  };
+  await assert.rejects(
+    ollamaChat({ messages: [{ role: 'user', content: 'hi' }], fetchImpl }),
+    /Ollama not reachable at http:\/\/localhost:11434 — start it with: ollama serve \(Mac\)/);
+  const health = await ollamaHealth('http://localhost:11434', { fetchImpl });
+  assert.equal(health.ok, false);
+  assert.deepEqual(health.models, []);
+});
+
+await ok('ollama: 404 gives the ollama pull message; health lists models', async () => {
+  const fetch404 = async () => ({
+    ok: false, status: 404,
+    text: async () => JSON.stringify({ error: 'model "qwen3:8b" not found' }),
+    json: async () => ({}),
+  });
+  await assert.rejects(
+    ollamaChat({ messages: [{ role: 'user', content: 'hi' }], fetchImpl: fetch404 }),
+    /model qwen3:8b not pulled: ollama pull qwen3:8b/);
+  const fetchTags = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ models: [{ name: 'qwen3:8b' }, { name: 'llama3:8b' }] }),
+    text: async () => '',
+  });
+  const health = await ollamaHealth('http://localhost:11434/', { fetchImpl: fetchTags });
+  assert.deepEqual(health, { ok: true, host: 'http://localhost:11434', models: ['qwen3:8b', 'llama3:8b'] });
+});
+
+// ---------------------------------------------------------- pipeline
+const stubRender = async ({ outPath }) => ({
+  outPath, style: 'color', title: 'Test Board', scenes: 1,
+  sceneDurations: [4.2], totalDurationSec: 4.2, frames: 126, fps: 30,
+  tts: { engine: 'stub', voice: 'stub', ms: 12, cachedScenes: 1 },
+  ttsCachedScenes: 1, renderMs: 3000,
+  stages: { ttsMs: 12, frameRenderMs: 2000, encodeMs: 1000, totalMs: 3012 },
+  totalMs: 3012, apiCostUsd: 0, sfxCues: 0,
+});
+
+await ok('pipeline: repair loop fixes unknown action + unsourced chart, attempts preserved', async () => {
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  const invalid = board(chart(), 'fly'); // unknown action + numeric chart, no source
+  const valid = board(chart({ qualitative: true }));
+  const replies = [
+    '```json\n' + JSON.stringify(invalid) + '\n```', // fenced, invalid
+    JSON.stringify(valid),
+  ];
+  const requests = [];
+  const fetchImpl = async (url, opts) => {
+    requests.push(JSON.parse(opts.body));
+    return ollamaReply(replies[requests.length - 1]);
+  };
+  const result = await autoGenerate({
+    topic: 'why we forget names', style: 'color',
+    outPath: path.join(runsDir, 'out.mp4'), runsDir,
+    fetchImpl, generateVideoImpl: stubRender, log: () => {},
+  });
+  assert.equal(result.attempts, 2);
+  assert.equal(requests.length, 2);
+  // repair message feeds back the exact validation errors
+  const repairMsg = requests[1].messages.at(-1);
+  assert.equal(repairMsg.role, 'user');
+  assert.match(repairMsg.content, /Validation errors:/);
+  assert.match(repairMsg.content, /action "fly" unknown/);
+  assert.match(repairMsg.content, /bar-chart shows numeric values/);
+  assert.match(repairMsg.content, /Return corrected JSON only/);
+  assert.equal(requests[1].messages.at(-2).role, 'assistant');
+  // attempt evidence preserved verbatim, final storyboard written
+  const files = await readdir(result.runDir);
+  for (const f of ['attempt-1.raw.txt', 'attempt-1.json', 'attempt-1.errors.txt',
+                   'attempt-2.raw.txt', 'attempt-2.json', 'storyboard-final.json',
+                   'qa-report.json', 'run-log.json', 'prompt.txt'])
+    assert.ok(files.includes(f), `missing ${f} in run dir`);
+  assert.match(await readFile(path.join(result.runDir, 'attempt-1.raw.txt'), 'utf8'), /^```json/);
+  assert.match(await readFile(path.join(result.runDir, 'attempt-1.errors.txt'), 'utf8'), /fly/);
+  assert.deepEqual(JSON.parse(await readFile(path.join(result.runDir, 'storyboard-final.json'), 'utf8')), valid);
+  // run log schema + stage timings from the stub renderer
+  const log = result.runLog;
+  assert.equal(log.engine, 'stickframe');
+  assert.equal(log.cost.apiUsd, 0);
+  assert.equal(log.stages.llm.mock, false);
+  assert.equal(log.stages.llm.attempts, 2);
+  assert.equal(log.stages.tts.cachedScenes, 1);
+  assert.equal(log.stages.render.ms, 2000);
+  assert.equal(log.stages.encode.ms, 1000);
+  assert.equal(log.output.frames, 126);
+  assert.ok('pass' in log.stages.qa);
+  assert.deepEqual(JSON.parse(await readFile(path.join(result.runDir, 'run-log.json'), 'utf8')), log);
+});
+
+await ok('pipeline: exhausted repairs fail loudly, attempts + error log preserved', async () => {
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  const fetchImpl = async () => ollamaReply(JSON.stringify(board(chart(), 'fly')));
+  await assert.rejects(
+    autoGenerate({
+      topic: 'never valid', runsDir, maxRepairs: 1,
+      fetchImpl, generateVideoImpl: stubRender, log: () => {},
+    }),
+    /still invalid after 2 attempt\(s\)/);
+  const [runName] = await readdir(runsDir);
+  const files = await readdir(path.join(runsDir, runName));
+  assert.ok(files.includes('attempt-2.errors.txt'));
+  assert.ok(!files.includes('storyboard-final.json'));
+  const log = JSON.parse(await readFile(path.join(runsDir, runName, 'run-log.json'), 'utf8'));
+  assert.match(log.error, /still invalid/);
+  assert.equal(log.stages.llm.attempts, 2);
+});
+
+await ok('pipeline: mockStoryboard skips LLM, marks stage mock, render:false works', async () => {
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  const result = await autoGenerate({
+    mockStoryboard: board(chart({ qualitative: true })),
+    runsDir, render: false, log: () => {},
+  });
+  assert.equal(result.attempts, 1);
+  assert.equal(result.outPath, null);
+  assert.equal(result.runLog.stages.llm.mock, true);
+  assert.equal(result.runLog.stages.llm.ms, 0);
+  assert.match(result.runLog.stages.llm.note, /VM RAM insufficient for qwen3:8b/);
+  assert.equal(result.runLog.output.path, null);
+  assert.ok(existsSync(path.join(result.runDir, 'storyboard-final.json')));
+  assert.ok(existsSync(path.join(result.runDir, 'qa-report.json')));
+});
+
+await ok('pipeline: invalid mock storyboard fails validation (no silent fix)', async () => {
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  await assert.rejects(
+    autoGenerate({ mockStoryboard: board(chart({ sourced: true })), runsDir, render: false, log: () => {} }),
+    /mock storyboard failed validation/);
+});
+
+console.log(`\n${passed} tests passed`);

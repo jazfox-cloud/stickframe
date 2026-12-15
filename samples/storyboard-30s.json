@@ -1,0 +1,494 @@
+{
+ "characters": {
+  "maya": {
+   "look": {
+    "glasses": false,
+    "hair": "bun",
+    "shirt": "pink"
+   }
+  },
+  "narrator": {
+   "look": {
+    "glasses": false,
+    "hair": "spiky",
+    "shirt": "blue"
+   }
+  }
+ },
+ "scenes": [
+  {
+   "background": "street",
+   "camera": {
+    "follow": "narrator",
+    "from": {
+     "x": 470,
+     "y": 960,
+     "zoom": 1
+    },
+    "to": {
+     "x": 540,
+     "y": 940,
+     "zoom": 1.08
+    }
+   },
+   "characters": [
+    {
+     "actions": [
+      {
+       "action": "walk",
+       "at": 0
+      },
+      {
+       "action": "wave",
+       "at": 0.34
+      },
+      {
+       "action": "scratch",
+       "at": 0.66
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "happy"
+      },
+      {
+       "at": 0.6,
+       "expression": "surprised"
+      },
+      {
+       "at": 0.82,
+       "expression": "worried"
+      }
+     ],
+     "facing": 1,
+     "id": "narrator",
+     "x": 170,
+     "xTo": 400
+    },
+    {
+     "actions": [
+      {
+       "action": "wave",
+       "at": 0
+      },
+      {
+       "action": "idle",
+       "at": 0.42
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "happy"
+      },
+      {
+       "at": 0.78,
+       "expression": "thinking"
+      }
+     ],
+     "facing": -1,
+     "id": "maya",
+     "x": 745
+    }
+   ],
+   "narration": "You hear a new name, smile, and three seconds later... it's gone. Why?",
+   "props": [
+    {
+     "appearAt": 0.68,
+     "id": "question-mark",
+     "scale": 1.15,
+     "x": 815,
+     "y": 590
+    }
+   ],
+   "text": {
+    "appearAt": 0.42,
+    "content": "3 SECONDS",
+    "position": "top"
+   },
+   "transition": "cut"
+  },
+  {
+   "background": "street",
+   "camera": {
+    "from": {
+     "x": 540,
+     "y": 940,
+     "zoom": 1.08
+    },
+    "to": {
+     "x": 480,
+     "y": 900,
+     "zoom": 1.22
+    }
+   },
+   "characters": [
+    {
+     "actions": [
+      {
+       "action": "explain",
+       "at": 0
+      },
+      {
+       "action": "think",
+       "at": 0.58
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "worried"
+      },
+      {
+       "at": 0.58,
+       "expression": "thinking"
+      }
+     ],
+     "facing": 1,
+     "id": "narrator",
+     "x": 400
+    },
+    {
+     "actions": [
+      {
+       "action": "explain",
+       "at": 0
+      },
+      {
+       "action": "idle",
+       "at": 0.66
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "happy"
+      },
+      {
+       "at": 0.72,
+       "expression": "thinking"
+      }
+     ],
+     "facing": -1,
+     "id": "maya",
+     "x": 745
+    }
+   ],
+   "diagram": {
+    "scale": 1,
+    "text": "Say something smart!",
+    "type": "thought-bubble",
+    "x": 395,
+    "y": 545
+   },
+   "narration": "Your brain isn't broken \u2014 it was rehearsing your own introduction.",
+   "transition": "cut"
+  },
+  {
+   "background": "classroom",
+   "camera": {
+    "from": {
+     "x": 540,
+     "y": 960,
+     "zoom": 1
+    },
+    "to": {
+     "x": 560,
+     "y": 920,
+     "zoom": 1.12
+    }
+   },
+   "characters": [
+    {
+     "actions": [
+      {
+       "action": "point",
+       "at": 0
+      },
+      {
+       "action": "explain",
+       "at": 0.6
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "thinking"
+      },
+      {
+       "at": 0.6,
+       "expression": "neutral"
+      }
+     ],
+     "facing": 1,
+     "id": "narrator",
+     "reach": [
+      {
+       "at": 0.22,
+       "limb": "handR",
+       "until": 0.78,
+       "x": 575,
+       "y": 745
+      }
+     ],
+     "scale": 1.0,
+     "x": 335
+    }
+   ],
+   "diagram": {
+    "items": [
+     {
+      "label": "Their face",
+      "value": 85
+     },
+     {
+      "label": "Their name",
+      "value": 15
+     }
+    ],
+    "scale": 1.05,
+    "type": "bar-chart",
+    "x": 615,
+    "y": 630
+   },
+   "narration": "Your attention spent almost everything on their face, and almost nothing on their name.",
+   "transition": "fade"
+  },
+  {
+   "background": "plain",
+   "camera": {
+    "follow": "narrator",
+    "from": {
+     "x": 500,
+     "y": 960,
+     "zoom": 1.05
+    },
+    "to": {
+     "x": 590,
+     "y": 940,
+     "zoom": 1.05
+    }
+   },
+   "characters": [
+    {
+     "actions": [
+      {
+       "action": "explain",
+       "at": 0
+      },
+      {
+       "action": "shrug",
+       "at": 0.64
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "neutral"
+      },
+      {
+       "at": 0.5,
+       "expression": "surprised"
+      },
+      {
+       "at": 0.72,
+       "expression": "sad"
+      }
+     ],
+     "facing": 1,
+     "id": "narrator",
+     "reach": [
+      {
+       "at": 0.26,
+       "limb": "handR",
+       "until": 0.58,
+       "x": 600,
+       "y": 960
+      }
+     ],
+     "x": 405
+    }
+   ],
+   "narration": "A name is a random sound, no picture attached, so it slides right off.",
+   "props": [
+    {
+     "appearAt": 0.1,
+     "id": "speech-bubble",
+     "moveAt": 0.46,
+     "moveDur": 0.42,
+     "scale": 1.15,
+     "x": 605,
+     "xTo": 1030,
+     "y": 955,
+     "yTo": 800
+    }
+   ],
+   "sfx": [
+    {
+     "at": 0.48,
+     "gain": 0.3,
+     "type": "whoosh"
+    }
+   ],
+   "transition": "slide"
+  },
+  {
+   "background": "room",
+   "camera": {
+    "from": {
+     "x": 540,
+     "y": 960,
+     "zoom": 1
+    },
+    "to": {
+     "x": 520,
+     "y": 905,
+     "zoom": 1.16
+    }
+   },
+   "characters": [
+    {
+     "actions": [
+      {
+       "action": "point",
+       "at": 0
+      },
+      {
+       "action": "explain",
+       "at": 0.42
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "excited"
+      },
+      {
+       "at": 0.42,
+       "expression": "happy"
+      }
+     ],
+     "facing": 1,
+     "id": "narrator",
+     "reach": [
+      {
+       "at": 0.1,
+       "limb": "handR",
+       "until": 0.34,
+       "x": 645,
+       "y": 660
+      }
+     ],
+     "x": 415
+    }
+   ],
+   "narration": "The fix is simple: say it back out loud, and attach it to something you can see.",
+   "props": [
+    {
+     "appearAt": 0.12,
+     "id": "lightbulb",
+     "scale": 1.2,
+     "x": 650,
+     "y": 570
+    }
+   ],
+   "sfx": [
+    {
+     "at": 0.14,
+     "gain": 0.32,
+     "type": "ding"
+    }
+   ],
+   "text": {
+    "appearAt": 0.34,
+    "content": "SAY IT BACK",
+    "position": "top"
+   },
+   "transition": "fade"
+  },
+  {
+   "background": "street",
+   "camera": {
+    "from": {
+     "x": 540,
+     "y": 920,
+     "zoom": 1.12
+    },
+    "to": {
+     "x": 540,
+     "y": 960,
+     "zoom": 1
+    }
+   },
+   "characters": [
+    {
+     "actions": [
+      {
+       "action": "explain",
+       "at": 0
+      },
+      {
+       "action": "celebrate",
+       "at": 0.52
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "happy"
+      },
+      {
+       "at": 0.52,
+       "expression": "excited"
+      }
+     ],
+     "facing": 1,
+     "id": "narrator",
+     "x": 400
+    },
+    {
+     "actions": [
+      {
+       "action": "wave",
+       "at": 0
+      },
+      {
+       "action": "clap",
+       "at": 0.52
+      }
+     ],
+     "expressions": [
+      {
+       "at": 0,
+       "expression": "happy"
+      }
+     ],
+     "facing": -1,
+     "id": "maya",
+     "x": 745
+    }
+   ],
+   "narration": "\"Nice to meet you, Maya.\" Now it sticks, because your brain keeps what you actually use.",
+   "props": [
+    {
+     "appearAt": 0.42,
+     "id": "checkmark",
+     "scale": 1.15,
+     "x": 745,
+     "y": 545
+    }
+   ],
+   "sfx": [
+    {
+     "at": 0.52,
+     "gain": 0.4,
+     "type": "success"
+    }
+   ],
+   "transition": "slide"
+  }
+ ],
+ "title": "Why You Forget Names",
+ "version": 1
+}

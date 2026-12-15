@@ -1,0 +1,233 @@
+// Automated frame QA for storyboards.
+//
+// qaStoryboard(sbNormalized, opts) samples each scene at several
+// fractions, computes screen-space layout via layout.mjs (the same
+// geometry the renderer draws with), and checks composition rules:
+//
+//   out-of-bounds       static prop / diagram / on-screen text inside
+//                       the safe area; primary character head inside
+//                       the safe area and body not mostly out of frame
+//   text-overflow       diagram label fitted width/height exceeds its
+//                       box, or fitted size is unreadably small
+//   interpenetration    two character bodies overlap substantially
+//   label-occlusion     a diagram label is covered by a character body
+//   bubble-tail         thought-bubble trail points at the speaker
+//   camera-composition  primary head framed sensibly; diagram in frame
+//
+// With applyFixes:true (default) layout applies the renderer's generic
+// composition corrections first, so QA verifies the frames that will
+// actually render. applyFixes:false measures the raw storyboard
+// staging (including the legacy thought-bubble trail) — useful to see
+// what the fixes are correcting.
+//
+// Threshold notes (honest tuning, not pass-forcing):
+// - Character head / out-of-frame checks apply to the primary character
+//   (camera.follow, else first character). Secondary characters are
+//   legitimately framed out of close-up/thought shots (e.g. V2 scene 2
+//   stages Maya at x=860 while the thought shot frames the narrator);
+//   no composition fix moves characters, so flagging her would make
+//   every intentional close shot fail. Secondary characters still take
+//   part in interpenetration and label-occlusion checks.
+// - Props are only checked once appeared (frac >= appearAt), and moving
+//   props are exempt from out-of-bounds: sliding exits are intentional.
+// - Label fittedSize < 30 local px is flagged even when the text fits
+//   its box: at diagram scale ~1 and Shorts display size that is below
+//   comfortable reading size, so the storyboard should shorten the
+//   label instead of shrinking it further.
+
+import { W, H } from './drawutil.mjs';
+import { SAFE_RECT, computeLayout } from './layout.mjs';
+import { prepareScene } from './renderer.mjs';
+
+const CHECK_IDS = [
+  'out-of-bounds',
+  'text-overflow',
+  'interpenetration',
+  'label-occlusion',
+  'bubble-tail',
+  'camera-composition',
+];
+
+const right = (r) => r.x + r.w;
+const bottom = (r) => r.y + r.h;
+const fmt = (n) => Math.round(n);
+
+function intersectArea(a, b) {
+  const w = Math.min(right(a), right(b)) - Math.max(a.x, b.x);
+  const h = Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+// How far a rect sticks out of a container, in px (max side), 0 if inside.
+function overflowPx(rect, container) {
+  return Math.max(
+    container.x - rect.x,
+    container.y - rect.y,
+    right(rect) - right(container),
+    bottom(rect) - bottom(container),
+    0,
+  );
+}
+
+function describeRect(r) {
+  return `[${fmt(r.x)},${fmt(r.y)} .. ${fmt(right(r))},${fmt(bottom(r))}]`;
+}
+
+export function qaStoryboard(sbNormalized, opts = {}) {
+  const applyFixes = opts.applyFixes ?? true;
+  const sampleFracs = opts.sampleFracs ?? [0.15, 0.35, 0.55, 0.75, 0.95];
+  const sceneDurs = opts.sceneDurs ?? sbNormalized.scenes.map((sc) => {
+    const words = String(sc.narration ?? '').split(/\s+/).filter(Boolean).length;
+    return Math.max(1, words / 2.5);
+  });
+
+  // failures per check, deduped by scene+subject keeping the worst
+  // (largest severity) sampled instance.
+  const byCheck = new Map(CHECK_IDS.map((id) => [id, new Map()]));
+  const fail = (checkId, scene, frac, subject, severity, detail) => {
+    const map = byCheck.get(checkId);
+    const key = `${scene}:${subject}`;
+    const prev = map.get(key);
+    if (!prev || severity > prev.severity) {
+      map.set(key, { scene, frac, subject, severity, detail });
+    }
+  };
+
+  let prevEndPoses = {};
+  sbNormalized.scenes.forEach((scene, sceneIdx) => {
+    const prep = prepareScene(scene, sceneDurs[sceneIdx] ?? 4.6, prevEndPoses);
+    prevEndPoses = prep.endPoses;
+    const primaryId = scene.camera?.follow ?? prep.chars[0]?.id ?? null;
+
+    for (const frac of sampleFracs) {
+      const layout = computeLayout(prep, frac, { applyFixes, measure: opts.measure });
+      const primary = layout.chars.find((c) => c.id === primaryId) ?? layout.chars[0] ?? null;
+
+      // ---- out-of-bounds ----
+      for (const p of layout.props) {
+        if (!p.static || !p.appeared) continue;
+        const over = overflowPx(p.bbox, SAFE_RECT);
+        if (over > 1) {
+          fail('out-of-bounds', sceneIdx, frac, `prop:${p.id}`, over,
+            `static prop "${p.id}" bbox ${describeRect(p.bbox)} extends ${fmt(over)}px outside safe area ${describeRect(SAFE_RECT)}`);
+        }
+      }
+      if (layout.diagram) {
+        const over = overflowPx(layout.diagram.bbox, SAFE_RECT);
+        if (over > 1) {
+          fail('out-of-bounds', sceneIdx, frac, `diagram:${layout.diagram.type}`, over,
+            `diagram "${layout.diagram.type}" bbox ${describeRect(layout.diagram.bbox)} extends ${fmt(over)}px outside safe area ${describeRect(SAFE_RECT)}`);
+        }
+      }
+      if (layout.text) {
+        const over = overflowPx(layout.text.rect, SAFE_RECT);
+        if (over > 1) {
+          fail('out-of-bounds', sceneIdx, frac, 'text', over,
+            `on-screen text "${layout.text.content}" rect ${describeRect(layout.text.rect)} extends ${fmt(over)}px outside safe area`);
+        }
+      }
+      if (primary) {
+        const headOver = overflowPx(
+          { x: primary.head.x, y: primary.head.y, w: 0, h: 0 }, SAFE_RECT);
+        if (headOver > 1) {
+          fail('out-of-bounds', sceneIdx, frac, `head:${primary.id}`, headOver,
+            `primary character "${primary.id}" head center (${fmt(primary.head.x)},${fmt(primary.head.y)}) is ${fmt(headOver)}px outside safe area`);
+        }
+        const frame = { x: 0, y: 0, w: W, h: H };
+        const outsideFrac = 1 - intersectArea(primary.bbox, frame) / (primary.bbox.w * primary.bbox.h);
+        if (outsideFrac > 0.45) {
+          fail('out-of-bounds', sceneIdx, frac, `body:${primary.id}`, outsideFrac * 1000,
+            `primary character "${primary.id}" body bbox ${describeRect(primary.bbox)} is ${fmt(outsideFrac * 100)}% outside the frame (>45%)`);
+        }
+      }
+
+      // ---- text-overflow + label-occlusion ----
+      if (layout.diagram) {
+        for (const lb of layout.diagram.labels) {
+          const subject = `label:${lb.kind}:${lb.text}`;
+          if (lb.fittedW > lb.boxW + 1 || lb.fittedH > lb.boxH + 1) {
+            const over = Math.max(lb.fittedW - lb.boxW, lb.fittedH - lb.boxH);
+            fail('text-overflow', sceneIdx, frac, subject, over,
+              `${layout.diagram.type} ${lb.kind} "${lb.text}" fitted ${fmt(lb.fittedW)}x${fmt(lb.fittedH)}px at ${fmt(lb.fittedSize)}px exceeds its ${fmt(lb.boxW)}x${fmt(lb.boxH)}px box`);
+          } else if (lb.fittedSize < 30) {
+            fail('text-overflow', sceneIdx, frac, subject, 30 - lb.fittedSize,
+              `${layout.diagram.type} ${lb.kind} "${lb.text}" only fits at ${fmt(lb.fittedSize)}px (<30px readable minimum)`);
+          }
+          for (const ch of layout.chars) {
+            const area = intersectArea(lb.rect, ch.bbox);
+            const ratio = area / (lb.rect.w * lb.rect.h);
+            if (ratio > 0.08) {
+              fail('label-occlusion', sceneIdx, frac, `${subject}|${ch.id}`, ratio * 1000,
+                `${layout.diagram.type} ${lb.kind} "${lb.text}" rect ${describeRect(lb.rect)} is ${fmt(ratio * 100)}% covered by character "${ch.id}" bbox ${describeRect(ch.bbox)} (>8%)`);
+            }
+          }
+        }
+      }
+
+      // ---- interpenetration ----
+      for (let i = 0; i < layout.chars.length; i++) {
+        for (let j = i + 1; j < layout.chars.length; j++) {
+          const a = layout.chars[i];
+          const b = layout.chars[j];
+          const area = intersectArea(a.bbox, b.bbox);
+          const smaller = Math.min(a.bbox.w * a.bbox.h, b.bbox.w * b.bbox.h);
+          const ratio = smaller ? area / smaller : 0;
+          if (ratio > 0.15) {
+            fail('interpenetration', sceneIdx, frac, `${a.id}|${b.id}`, ratio * 1000,
+              `characters "${a.id}" and "${b.id}" bboxes overlap ${fmt(ratio * 100)}% of the smaller body (>15%)`);
+          }
+        }
+      }
+
+      // ---- bubble-tail ----
+      if (layout.bubble) {
+        const { center, tailEnd, anchor, anchorId } = layout.bubble;
+        const vTail = { x: tailEnd.x - center.x, y: tailEnd.y - center.y };
+        const vAnchor = { x: anchor.x - center.x, y: anchor.y - center.y };
+        const lenTail = Math.hypot(vTail.x, vTail.y);
+        const lenAnchor = Math.hypot(vAnchor.x, vAnchor.y);
+        const cos = lenTail && lenAnchor
+          ? (vTail.x * vAnchor.x + vTail.y * vAnchor.y) / (lenTail * lenAnchor)
+          : 1;
+        const angle = Math.acos(Math.min(1, Math.max(-1, cos))) * 180 / Math.PI;
+        const dist = Math.hypot(tailEnd.x - anchor.x, tailEnd.y - anchor.y);
+        if (angle > 50 || dist > 260) {
+          fail('bubble-tail', sceneIdx, frac, `bubble:${anchorId}`,
+            Math.max(angle - 50, (dist - 260) / 4),
+            `thought-bubble tail ends at (${fmt(tailEnd.x)},${fmt(tailEnd.y)}), ${fmt(angle)}deg off the direction to speaker "${anchorId}" head (${fmt(anchor.x)},${fmt(anchor.y)}) and ${fmt(dist)}px away (limits 50deg / 260px)`);
+        }
+      }
+
+      // ---- camera-composition ----
+      if (primary) {
+        const hx = primary.head.x / W;
+        const hy = primary.head.y / H;
+        if (hx < 0.12 || hx > 0.88 || hy < 0.06 || hy > 0.80) {
+          const sev = Math.max(0.12 - hx, hx - 0.88, 0.06 - hy, hy - 0.80) * 1000;
+          fail('camera-composition', sceneIdx, frac, `head:${primary.id}`, sev,
+            `primary character "${primary.id}" head at (${fmt(hx * 100)}%, ${fmt(hy * 100)}%) of frame, outside x[12%,88%] y[6%,80%]`);
+        }
+      }
+      if (layout.diagram) {
+        const over = overflowPx(layout.diagram.bbox, { x: 0, y: 0, w: W, h: H });
+        if (over > 1) {
+          fail('camera-composition', sceneIdx, frac, `diagram:${layout.diagram.type}`, over,
+            `diagram "${layout.diagram.type}" bbox ${describeRect(layout.diagram.bbox)} is not fully in frame (${fmt(over)}px clipped)`);
+        }
+      }
+    }
+  });
+
+  const checks = CHECK_IDS.map((id) => {
+    const failures = [...byCheck.get(id).values()]
+      .sort((a, b) => a.scene - b.scene || a.frac - b.frac)
+      .map(({ scene, frac, subject, detail }) => ({ scene, frac, subject, detail }));
+    return { id, pass: failures.length === 0, failures };
+  });
+  const pass = checks.every((c) => c.pass);
+  const failCount = checks.reduce((n, c) => n + c.failures.length, 0);
+  const summary = pass
+    ? `PASS: ${sbNormalized.scenes.length} scenes x ${sampleFracs.length} sampled frames, all ${checks.length} composition checks clean (fixes ${applyFixes ? 'on' : 'off'}).`
+    : `FAIL: ${failCount} failure(s) across ${checks.filter((c) => !c.pass).length} check(s) in ${sbNormalized.scenes.length} scenes (fixes ${applyFixes ? 'on' : 'off'}).`;
+  return { pass, checks, summary };
+}

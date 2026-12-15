@@ -1,0 +1,25 @@
+# StickFrame — prepared for the jazfox-cloud/stickframe GitHub repo.
+# NOTE: samples/*.mp4 are intentionally NOT ignored. sample-v2.mp4 (~12 MB)
+# and sample-30s.mp4 (~8.8 MB) are tracked as frozen baseline evidence
+# (both well under GitHub's 100 MB per-file limit); see README.md.
+
+# Dependencies (reinstalled by npm install / setup-mac.sh)
+node_modules/
+
+# Downloaded model weights (Kokoro TTS cache; re-downloads on first run)
+assets/models/
+
+# Render scratch / TTS cache
+samples/.work/
+
+# Automated run artifacts + logs (auto.mjs writes runs/; keep locally,
+# attach the acceptance run's artifacts explicitly instead of committing)
+runs/
+
+# Logs and OS junk
+*.log
+.DS_Store
+
+# Local render outputs (reference renders live in samples/, tracked above)
+out.mp4
+out-*.mp4

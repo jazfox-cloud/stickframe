@@ -1,0 +1,53 @@
+{
+  "engine": "stickframe",
+  "topic": "Why You Forget Names",
+  "mode": "mock",
+  "style": "color",
+  "startedAt": "2026-12-15T02:48:39.456Z",
+  "finishedAt": "2026-12-15T02:50:16.033Z",
+  "runDir": "/home/hatch/workspace/stickman-prototype/runs/20261215-024839-storyboard-v2",
+  "stages": {
+    "llm": {
+      "ms": 0,
+      "attempts": 1,
+      "model": "qwen3:8b",
+      "host": "http://localhost:11434",
+      "mock": true,
+      "note": "mock storyboard (no LLM run): VM RAM insufficient for qwen3:8b; live LLM verified on Mac only — not yet run on Mac hardware"
+    },
+    "tts": {
+      "ms": 210,
+      "cachedScenes": 6
+    },
+    "render": {
+      "ms": 62140
+    },
+    "encode": {
+      "ms": 31636
+    },
+    "qa": {
+      "ms": 23,
+      "pass": true,
+      "summary": "PASS: 6 scenes x 5 sampled frames, all 6 composition checks clean (fixes on)."
+    }
+  },
+  "attemptDetails": [
+    {
+      "attempt": 1,
+      "mock": true,
+      "valid": true,
+      "errors": []
+    }
+  ],
+  "cost": {
+    "apiUsd": 0,
+    "note": "zero paid API: local Ollama + Kokoro + ffmpeg"
+  },
+  "output": {
+    "path": "/tmp/auto-demo.mp4",
+    "durationSec": 27.74,
+    "frames": 832,
+    "storyboardPath": "/home/hatch/workspace/stickman-prototype/runs/20261215-024839-storyboard-v2/storyboard-final.json"
+  },
+  "totalMs": 96577
+}

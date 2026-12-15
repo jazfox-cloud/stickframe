@@ -1,0 +1,26 @@
+{
+  "author": "",
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "@napi-rs/canvas": "^1.2.1",
+    "kokoro-js": "^1.2.1"
+  },
+  "description": "StickFrame \u2014 zero-paid-API stickman explainer generator: topic -> local Ollama/Qwen3 storyboard JSON -> procedural skeletal animation -> local Kokoro TTS -> 9:16 MP4",
+  "keywords": [],
+  "license": "ISC",
+  "main": "index.js",
+  "name": "stickframe",
+  "scripts": {
+    "demo": "node auto.mjs --topic \"why phone batteries die in winter\" --style color --out out.mp4",
+    "qa": "node qa.mjs --storyboard samples/storyboard-v2.json",
+    "sample": "node generate.mjs --storyboard samples/storyboard-30s.json --style color --out samples/sample-30s.mp4",
+    "sample:v2": "node generate.mjs --storyboard samples/storyboard-v2.json --style color --out out-v2.mp4",
+    "serve": "python3 -m http.server 8321",
+    "start": "node auto.mjs --topic \"why phone batteries die in winter\" --style color --out out.mp4",
+    "test": "node tests/pipeline.test.mjs",
+    "auto": "node auto.mjs",
+    "auto:demo": "node auto.mjs --mock-storyboard samples/storyboard-v2.json --style color --out /tmp/auto-demo.mp4"
+  },
+  "type": "module",
+  "version": "3.0.0"
+}

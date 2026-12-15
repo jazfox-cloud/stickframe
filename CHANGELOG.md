@@ -1,0 +1,81 @@
+# Changelog — StickFrame
+
+All dates are the day the version was frozen/delivered. Cost note for every
+version: **$0 paid API** — local models and deterministic code only.
+
+## v3.0.0-frozen — 2026-12-14 (automation phase)
+
+The engine is frozen for the unseen-topic acceptance test
+(`docs/acceptance-protocol.md`): from here, a new topic must produce a
+video with **no manual storyboard edits and no topic-specific animation
+code**. Changes in this phase are all generic pipeline/engine work:
+
+- **Composition rules** — layout/safe-zone rules so characters, props,
+  diagrams, on-screen text, and captions stop colliding by construction
+  rather than by per-storyboard luck.
+- **Frame QA** — automated checks over rendered storyboard frames
+  (`qa.mjs --storyboard file.json`, `--no-fixes` to report without
+  applying automatic fixes), so composition problems are caught before a
+  full render.
+- **Ollama auto-storyboard + repair loop** — one-command topic → MP4
+  (`auto.mjs --topic "..." --style color --out out.mp4`): local Ollama +
+  Qwen3 8B writes the storyboard JSON, which is validated and sent back
+  for automatic repair when it fails, then QA'd, voiced with local
+  Kokoro TTS, and rendered. Every run leaves its artifacts and log in
+  `runs/` (first-generation and auto-repaired storyboards both preserved).
+- **Statistics source records** — any number shown on screen must carry a
+  source record; unsourced chart numbers stay rejected by the validator
+  (rule added in v2, now backed by recorded sources instead of a boolean).
+- **Modern style** — third product style from the same storyboard:
+  low-saturation explainer look (muted slate/teal/terracotta/mustard,
+  cleaner lines, soft fills, warm off-white background). Styles are now
+  `color` (colorful hand-drawn), `bw` (minimal B&W hand-drawn), and
+  `modern`; `whiteboard` remains available as a legacy theme.
+- **Run logs** — each automated run records its stages, timings, repairs,
+  QA result, and $0 cost, so an acceptance run is auditable after the fact.
+- **Packaging** — renamed to **StickFrame** (`package.json` name
+  `stickframe`, version 3.0.0), Mac one-command demo documented in
+  `docs/mac-setup.md`, acceptance protocol in
+  `docs/acceptance-protocol.md`, `.gitignore` prepared for the
+  `jazfox-cloud/stickframe` GitHub repo (not yet created/pushed).
+
+Honest status at freeze: the automation path is implemented but the live
+Qwen3 8B storyboard generation has **not yet run on Jazfox's Mac**
+(Apple M5 / 24 GB) — that first run plus the undisclosed-topic acceptance
+test are what v3.0.0-frozen is frozen *for*. The v2 baseline below is
+unchanged and remains the visual quality reference.
+
+## v2-baseline — 2026-12-14 (approved quality baseline)
+
+Animation-quality round on the same script as v1 ("Why You Forget
+Names"), approved by Jazfox as the quality baseline. Full report:
+`V2-REPORT.md`.
+
+- Weight-shift gait + curved spine, parametric cross-fading faces with
+  directable gaze, hands/feet shapes, named camera shots
+  (wide/medium/close-up/face/thought), handshake contact pairing,
+  name-link and attention-split metaphor diagrams, contact-synced SFX.
+- No unverified statistics: the v1 85/15 chart was removed and the
+  validator now rejects unsourced chart numbers.
+- **Frozen reference:** `samples/sample-v2.mp4` +
+  `samples/storyboard-v2.json` must not be modified; they are the
+  baseline every later version is compared against.
+  `samples/v1-vs-v2-contact-sheet.png` holds the A/B frames.
+- Output: 1080×1920, 30 fps, 27.7 s, Kokoro-82M `af_heart` local voice,
+  $0 API. Storyboard hand-authored (explicitly allowed that round).
+
+## v1 — 2026-12-13 (first sample)
+
+First end-to-end proof of the zero-paid-API architecture:
+`samples/sample-30s.mp4` (27.7 s, 6 scenes, 1080×1920) from
+`samples/storyboard-30s.json`.
+
+- Deterministic Canvas2D skeletal engine (IK, distance-based gait so feet
+  plant, pose blending with anticipation/overshoot), parallax backgrounds,
+  virtual camera, self-built SVG prop/diagram library, theme system
+  (`color` / `bw` / `whiteboard` from the same storyboard).
+- Local Kokoro-82M TTS, synthesized SFX, karaoke captions, Node render →
+  ffmpeg → H.264/AAC MP4 loudness-normalized to −14 LUFS; browser path
+  (WebCodecs + Mediabunny) sharing the same engine modules.
+- Script and storyboard hand-authored as a stand-in for the local LLM;
+  no renderer code tuned to the script.
