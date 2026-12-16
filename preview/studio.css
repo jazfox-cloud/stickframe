@@ -3,3 +3,7 @@
 dialog{width:min(430px,92vw);color:inherit;padding:22px;border:1px solid #ccd5c8;border-radius:18px}dialog::backdrop{background:#17221e66}
 #applyEdit{background:#cefa64}#editError{color:#a32d21}#sceneList li{grid-template-columns:52px minmax(0,1fr) 48px;overflow-wrap:anywhere;align-items:center}#script{font-size:16px;line-height:1.45}#ttsStatus{font-weight:600}
 dialog input{display:block;padding:8px;border:1px solid #ccd5c8;border-radius:8px;width:100%;font:inherit;margin-top:5px}dialog textarea{margin-bottom:12px}dialog .options{margin:14px 0;grid-template-columns:repeat(2,minmax(0,1fr))}dialog select{padding:8px}dialog{max-height:90dvh;overflow:auto}#quality,details{margin:8px 0 12px}details{font-size:13px;color:#395248}summary{cursor:pointer}#focus,#fillScript{margin-bottom:5px}#sceneList small{display:block;color:#486754;font-weight:600;letter-spacing:0;text-transform:none;margin:0 0 4px}li[aria-current=true]{background:#edfacf}
+@media(max-width:480px){
+  dialog .options label:has(#sceneAction,#slot,#sceneProp,#placement){grid-column:1/-1}
+  dialog .options{gap:8px}
+}
