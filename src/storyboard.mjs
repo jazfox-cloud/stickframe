@@ -97,49 +97,136 @@ export function containsStatisticToken(text) {
   return false;
 }
 
+// All numbers in a text (for source-value consistency checks).
+export function numbersIn(text) {
+  if (typeof text !== 'string' && typeof text !== 'number') return [];
+  return [...String(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)]
+    .map((m) => parseFloat(m[0].replace(/,/g, ''))).filter(Number.isFinite);
+}
+// Statistic-like numbers only (% / >=100 / decimal), mirroring
+// containsStatisticToken but returning the values.
+export function statisticNumbersIn(text) {
+  if (typeof text !== 'string') return [];
+  const out = [];
+  for (const m of text.matchAll(/(\d[\d,]*(?:\.\d+)?)(\s*%)?/g)) {
+    const v = parseFloat(m[1].replace(/,/g, ''));
+    if (m[2] || v >= 100 || m[1].includes('.')) out.push(v);
+  }
+  return out;
+}
+// A displayed number is consistent with a source record when the same
+// number appears in source.value (85 matches "85%", 0.85 matches "85%").
+export function numberMatchesSource(value, source) {
+  const nums = numbersIn(source?.value);
+  return nums.some((n) => Math.abs(n - value) < 0.01 ||
+    Math.abs(n - value * 100) < 0.01 || Math.abs(n / 100 - value) < 0.0001);
+}
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const typeName = (v) => Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
+
 const SOURCE_HINT = 'either add a full source record "source": {"name": "<real publication>", "url": "https://…", "value": "<statistic as published>", "checkedAt": "YYYY-MM-DD"} for a statistic you actually know from that publication, or remove the numbers (qualitative:true / qualitative words like "almost everything"). Never invent a statistic or a source.';
 
 // catalogs: {backgrounds:[], props:[], diagrams:[]} from library.mjs
+// Robust to non-standard model output: every container type is checked
+// explicitly (scenes as an object, props as a string, ...) and reported
+// as a repair-feeding error — never an uncaught TypeError that callers
+// could mistake for "valid".
 export function validateStoryboard(sb, catalogs) {
   const errs = [];
   const err = (m) => errs.push(m);
-  if (!sb || typeof sb !== 'object') throw new StoryboardError('storyboard must be a JSON object');
+  if (!isPlainObject(sb)) throw new StoryboardError(`invalid storyboard:\n- storyboard must be a JSON object, got ${typeName(sb)}`);
   if (sb.version !== 1) err(`version must be 1, got ${JSON.stringify(sb.version)}`);
-  if (!Array.isArray(sb.scenes) || sb.scenes.length === 0) err('scenes must be a non-empty array');
-  const cast = sb.characters ?? {};
+  if (sb.title !== undefined && typeof sb.title !== 'string') err(`title must be a string, got ${typeName(sb.title)}`);
+  if (!Array.isArray(sb.scenes) || sb.scenes.length === 0)
+    err(`scenes must be a non-empty array of scene objects, got ${typeName(sb.scenes)}`);
+  if (sb.characters !== undefined && !isPlainObject(sb.characters))
+    err(`characters must be an object mapping id -> {look}, got ${typeName(sb.characters)}`);
+  const cast = isPlainObject(sb.characters) ? sb.characters : {};
   for (const [id, c] of Object.entries(cast)) {
-    const look = c?.look ?? {};
+    if (!isPlainObject(c)) { err(`characters.${id} must be an object, got ${typeName(c)}`); continue; }
+    const look = isPlainObject(c.look) ? c.look : {};
+    if (c.look !== undefined && !isPlainObject(c.look)) err(`characters.${id}.look must be an object, got ${typeName(c.look)}`);
     if (look.hair && !HAIR_STYLES.includes(look.hair)) err(`characters.${id}.look.hair "${look.hair}" not in ${HAIR_STYLES}`);
     if (look.shirt && !SHIRT_COLORS.includes(look.shirt)) err(`characters.${id}.look.shirt "${look.shirt}" not in ${SHIRT_COLORS}`);
   }
-  (sb.scenes ?? []).forEach((sc, i) => {
+
+  // Statistics integrity, everywhere a number can reach the viewer:
+  // title, narration (spoken + captions derive from it), on-screen text,
+  // and every diagram field (title/text/labels/captions/values).
+  // Covering source: sb.source for the title; scene.source (or the
+  // scene diagram's source) for narration/text; diagram.source for
+  // diagram fields. Displayed numbers must also MATCH source.value.
+  const checkStatText = (what, text, source) => {
+    const nums = statisticNumbersIn(text);
+    if (!nums.length) return;
+    const problems = validateSourceRecord(source);
+    if (problems.length) {
+      err(`${what} "${text}" contains a statistic (${nums.join(', ')}) without a valid source record. Fix: ${SOURCE_HINT} Problems: ${problems.join('; ')}`);
+      return;
+    }
+    for (const n of nums) {
+      if (!numberMatchesSource(n, source))
+        err(`${what} "${text}" shows ${n}, which does not appear in source.value "${source.value}" — displayed data must match the cited source, or remove the number`);
+    }
+  };
+  checkStatText('title', sb.title, sb.source);
+
+  const scenes = Array.isArray(sb.scenes) ? sb.scenes : [];
+  scenes.forEach((sc, i) => {
     const at = `scenes[${i}]`;
+    if (!isPlainObject(sc)) { err(`${at} must be an object, got ${typeName(sc)}`); return; }
     if (typeof sc.narration !== 'string' || !sc.narration.trim()) err(`${at}.narration must be non-empty text`);
     if (sc.background && catalogs && !catalogs.backgrounds.includes(sc.background))
       err(`${at}.background "${sc.background}" unknown (have: ${catalogs.backgrounds.join(', ')})`);
     if (sc.transition && !TRANSITIONS.includes(sc.transition)) err(`${at}.transition "${sc.transition}" not in ${TRANSITIONS}`);
-    if (sc.diagram && catalogs && !catalogs.diagrams.includes(sc.diagram.type))
-      err(`${at}.diagram.type "${sc.diagram.type}" unknown (have: ${catalogs.diagrams.join(', ')})`);
-    for (const p of sc.props ?? []) {
+    if (sc.diagram !== undefined && sc.diagram !== null && !isPlainObject(sc.diagram))
+      err(`${at}.diagram must be an object or null, got ${typeName(sc.diagram)}`);
+    const diagram = isPlainObject(sc.diagram) ? sc.diagram : null;
+    if (diagram && catalogs && !catalogs.diagrams.includes(diagram.type))
+      err(`${at}.diagram.type "${diagram.type}" unknown (have: ${catalogs.diagrams.join(', ')})`);
+    if (diagram?.items !== undefined && !Array.isArray(diagram.items))
+      err(`${at}.diagram.items must be an array, got ${typeName(diagram.items)}`);
+    if (sc.text !== undefined && sc.text !== null && !isPlainObject(sc.text))
+      err(`${at}.text must be an object {content, position} or null, got ${typeName(sc.text)}`);
+    if (isPlainObject(sc.text) && typeof sc.text.content !== 'string')
+      err(`${at}.text.content must be a string, got ${typeName(sc.text.content)}`);
+    if (sc.camera !== undefined && sc.camera !== null && !isPlainObject(sc.camera))
+      err(`${at}.camera must be an object, got ${typeName(sc.camera)}`);
+    for (const field of ['props', 'characters', 'sfx']) {
+      if (sc[field] !== undefined && !Array.isArray(sc[field]))
+        err(`${at}.${field} must be an array, got ${typeName(sc[field])}`);
+    }
+    for (const p of Array.isArray(sc.props) ? sc.props : []) {
+      if (!isPlainObject(p)) { err(`${at}.props entries must be objects, got ${typeName(p)}`); continue; }
       if (catalogs && !catalogs.props.includes(p.id)) err(`${at}.props id "${p.id}" unknown (have: ${catalogs.props.join(', ')})`);
     }
-    for (const ch of sc.characters ?? []) {
+    for (const ch of Array.isArray(sc.characters) ? sc.characters : []) {
+      if (!isPlainObject(ch)) { err(`${at}.characters entries must be objects, got ${typeName(ch)}`); continue; }
       if (!cast[ch.id]) err(`${at}.characters id "${ch.id}" not declared in top-level characters cast`);
-      for (const a of ch.actions ?? []) {
+      for (const field of ['actions', 'expressions', 'reach', 'gaze']) {
+        if (ch[field] !== undefined && !Array.isArray(ch[field]))
+          err(`${at} character "${ch.id}" ${field} must be an array, got ${typeName(ch[field])}`);
+      }
+      for (const a of Array.isArray(ch.actions) ? ch.actions : []) {
+        if (!isPlainObject(a)) { err(`${at} character "${ch.id}" actions entries must be objects`); continue; }
         if (!ACTION_IDS.includes(a.action)) err(`${at} character "${ch.id}" action "${a.action}" unknown (have: ${ACTION_IDS.join(', ')})`);
         if (!(a.at >= 0 && a.at <= 1)) err(`${at} character "${ch.id}" action at=${a.at} outside 0..1`);
       }
-      for (const e of ch.expressions ?? []) {
+      for (const e of Array.isArray(ch.expressions) ? ch.expressions : []) {
+        if (!isPlainObject(e)) { err(`${at} character "${ch.id}" expressions entries must be objects`); continue; }
         if (!EXPRESSIONS.includes(e.expression)) err(`${at} character "${ch.id}" expression "${e.expression}" unknown (have: ${EXPRESSIONS.join(', ')})`);
       }
       if (ch.hold && catalogs && !catalogs.props.includes(ch.hold)) err(`${at} character "${ch.id}" hold "${ch.hold}" unknown prop`);
       if (ch.facing !== undefined && ![1, -1].includes(ch.facing)) err(`${at} character "${ch.id}" facing must be 1 or -1`);
-      for (const r of ch.reach ?? []) {
+      for (const r of Array.isArray(ch.reach) ? ch.reach : []) {
+        if (!isPlainObject(r)) { err(`${at} character "${ch.id}" reach entries must be objects`); continue; }
         if (!REACH_LIMBS.includes(r.limb)) err(`${at} character "${ch.id}" reach limb "${r.limb}" not in ${REACH_LIMBS}`);
         if (!(r.at >= 0 && r.at <= 1)) err(`${at} character "${ch.id}" reach at=${r.at} outside 0..1`);
       }
     }
-    for (const fx of sc.sfx ?? []) {
+    for (const fx of Array.isArray(sc.sfx) ? sc.sfx : []) {
+      if (!isPlainObject(fx)) { err(`${at}.sfx entries must be objects`); continue; }
       if (!SFX_TYPES.includes(fx.type)) err(`${at}.sfx type "${fx.type}" not in ${SFX_TYPES}`);
       if (!(fx.at >= 0 && fx.at <= 1)) err(`${at}.sfx at=${fx.at} outside 0..1`);
     }
@@ -148,16 +235,15 @@ export function validateStoryboard(sb, catalogs) {
       err(`${at}.camera.shot "${sc.camera.shot}" not in ${CAMERA_SHOTS}`);
     if (sc.camera?.shotFrom && !CAMERA_SHOTS.includes(sc.camera.shotFrom))
       err(`${at}.camera.shotFrom "${sc.camera.shotFrom}" not in ${CAMERA_SHOTS}`);
-    // Statistics integrity: numbers on screen are factual claims.
-    // - bar-chart/donut without qualitative:true show numeric values, so
-    //   they REQUIRE a full source record (see validateSourceRecord).
-    //   "sourced": true alone is rejected — it identifies nothing.
-    // - callout text containing a statistic-like token (%, number >= 100,
-    //   decimal) requires the same source record.
-    // - attention-split is qualitative (levels, no numbers shown), but its
-    //   labels/captions must not smuggle in % or digits without a source.
-    if (sc.diagram) {
-      const d = sc.diagram;
+
+    // Narration is spoken AND shown as captions; on-screen text likewise.
+    const sceneSource = sc.source ?? diagram?.source;
+    checkStatText(`${at}.narration`, sc.narration, sceneSource);
+    if (isPlainObject(sc.text)) checkStatText(`${at}.text.content`, sc.text.content, sceneSource);
+
+    if (diagram) {
+      const d = diagram;
+      const items = Array.isArray(d.items) ? d.items : [];
       const sourceProblems = validateSourceRecord(d.source);
       const hasSource = sourceProblems.length === 0;
       const sourcedNote = d.sourced === true && !hasSource
@@ -166,19 +252,41 @@ export function validateStoryboard(sb, catalogs) {
         if (!hasSource)
           err(`${at}.diagram ${what}.${sourcedNote} Fix: ${SOURCE_HINT} Problems: ${sourceProblems.join('; ')}`);
       };
-      if (['bar-chart', 'donut'].includes(d.type)) {
-        if (d.qualitative !== true) requireSource(`${d.type} shows numeric values without "qualitative": true`);
-        // qualitative hides the values, but a label like "85%" still shows
-        // a statistic — that needs a source record too.
-        for (const item of d.items ?? []) {
-          if (containsStatisticToken(item?.label))
-            requireSource(`${d.type} label "${item.label}" contains a statistic`);
+      // Every textual diagram field, all diagram types.
+      checkStatText(`${at}.diagram.title`, d.title, d.source);
+      checkStatText(`${at}.diagram.text`, d.text, d.source);
+      checkStatText(`${at}.diagram.name`, d.name, d.source);
+      for (const lb of Array.isArray(d.labels) ? d.labels : [])
+        checkStatText(`${at}.diagram label`, lb, d.source);
+      for (const item of items) {
+        if (!isPlainObject(item)) { err(`${at}.diagram.items entries must be objects, got ${typeName(item)}`); continue; }
+        if (d.type !== 'attention-split') { // stricter digits rule below
+          checkStatText(`${at}.diagram item label`, item.label, d.source);
+          checkStatText(`${at}.diagram item caption`, item.caption, d.source);
         }
-      } else if (d.type === 'callout') {
-        if (containsStatisticToken(d.text))
-          requireSource(`callout text "${d.text}" contains a statistic-like number`);
+        if (item.value !== undefined && typeof item.value !== 'number')
+          err(`${at}.diagram item value must be a number, got ${typeName(item.value)}`);
+      }
+      if (['bar-chart', 'donut'].includes(d.type)) {
+        if (d.qualitative !== true) {
+          requireSource(`${d.type} shows numeric values without "qualitative": true`);
+          if (hasSource) {
+            // Displayed values (bar value; donut slice % and center
+            // total) must match the cited source.value.
+            const total = items.reduce((sum, it) => sum + Math.abs(it?.value || 0), 0);
+            for (const item of items) {
+              if (typeof item?.value !== 'number') continue;
+              const shown = d.type === 'donut' && total > 0
+                ? Math.round(Math.abs(item.value) / total * 100) : item.value;
+              if (!numberMatchesSource(item.value, d.source) && !numberMatchesSource(shown, d.source))
+                err(`${at}.diagram ${d.type} item "${item.label}" value ${item.value}${d.type === 'donut' ? ` (shown as ${shown}%)` : ''} does not appear in source.value "${d.source.value}" — displayed data must match the cited source`);
+            }
+            if (d.type === 'donut' && !d.text && total > 0 && !numberMatchesSource(total, d.source))
+              err(`${at}.diagram donut center total ${total} does not appear in source.value "${d.source.value}" — set diagram.text to a qualitative word or cite a source containing the total`);
+          }
+        }
       } else if (d.type === 'attention-split') {
-        for (const item of d.items ?? []) {
+        for (const item of items) {
           for (const field of ['label', 'caption']) {
             const v = item?.[field];
             if (typeof v === 'string' && (v.includes('%') || /\d/.test(v)))
@@ -186,8 +294,6 @@ export function validateStoryboard(sb, catalogs) {
           }
         }
       }
-      // thought-bubble (or any diagram) may anchor to a character so the
-      // renderer can attach it to that character's head.
       if (d.anchor !== undefined && !cast[d.anchor])
         err(`${at}.diagram.anchor "${d.anchor}" not declared in top-level characters cast (have: ${Object.keys(cast).join(', ') || 'none'})`);
     }

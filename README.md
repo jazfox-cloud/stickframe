@@ -6,7 +6,7 @@ system. An LLM only ever produces a structured JSON storyboard — never
 code — and a deterministic Canvas2D skeletal-animation engine turns it into
 a 9:16 MP4 with local voiceover, synthesized SFX, and burned captions.
 
-**Status: v3.0.0-frozen (2026-12-14), automation phase.** The v2 sample
+**Status: v3.0.1-frozen (2026-12-15), automation phase + Codex-review reliability fixes.** The v2 sample
 (`samples/sample-v2.mp4` + `samples/storyboard-v2.json`) is the approved
 quality baseline and is frozen — do not modify it; see `V2-REPORT.md`.
 v3 adds the automation layer on top of that engine: composition rules,
@@ -172,7 +172,17 @@ Full schema + catalog: `prompts/storyboard-prompt.md`. Samples:
 baseline evidence — both well under GitHub's 100 MB per-file limit, so
 `.gitignore` deliberately does not exclude them. They are evidence, not
 build outputs to regenerate over: render experiments to `out*.mp4`
-(git-ignored) instead.
+(git-ignored) instead. The three style samples (`samples/style-color.mp4`,
+`samples/style-bw.mp4`, `samples/style-modern.mp4`), contact sheets, and
+bundled fonts (`assets/fonts/*.ttf`, OFL) are likewise tracked intent.
+
+**Repository contents / binary delivery note:** the Muse snapshot-push
+channel used to publish this repo is UTF-8 text only and does not
+preserve file modes. Binary files (`.mp4`, `.png`, `.ttf`) and the
+`setup-mac.sh` executable bit therefore cannot be delivered through
+it; if they are missing from a clone, add them with a normal
+`git add` + `git push` from a machine holding the files, and run
+`chmod +x setup-mac.sh` (or `bash setup-mac.sh`).
 
 ### v1 sample: `samples/sample-30s.mp4`
 
@@ -256,7 +266,7 @@ baseline, do not modify**; A/B frames in
 `samples/v1-vs-v2-contact-sheet.png`; full report in `V2-REPORT.md`.
 `frame-test.mjs` renders storyboard frames for visual QA without TTS.
 
-## V3.0.0-frozen (2026-12-14, automation phase)
+## V3.0.1-frozen (2026-12-15) / V3.0.0-frozen (2026-12-14, automation phase)
 
 Composition rules, frame QA (`qa.mjs`), Ollama auto-storyboard with
 validate→repair loop (`auto.mjs`), statistics source records, `modern`

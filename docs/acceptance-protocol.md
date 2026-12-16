@@ -1,6 +1,6 @@
 # Acceptance protocol — frozen-engine unseen-topic test
 
-Purpose: prove (or disprove) that StickFrame v3.0.0-frozen turns an
+Purpose: prove (or disprove) that StickFrame v3.0.1-frozen turns an
 **undisclosed topic** into a publishable 30-second stickman explainer with
 zero human intervention in the storyboard or the animation code. This is
 the test the engine was frozen for; the v2 sample
@@ -20,7 +20,7 @@ login, no payment step anywhere in the run.
 
 See `docs/mac-setup.md` for dependencies, disk/RAM sizes, and
 troubleshooting. The engine version under test is recorded in the run log
-(v3.0.0-frozen, see `CHANGELOG.md`); no code changes are allowed between
+(v3.0.1-frozen, see `CHANGELOG.md`); no code changes are allowed between
 setup and the acceptance run. If a bug fix is unavoidable mid-test, the
 run is void, the fix is logged in `CHANGELOG.md`, and the test restarts
 with a **new** undisclosed topic.
@@ -33,7 +33,7 @@ with a **new** undisclosed topic.
 2. One command, chosen style (`color` | `bw` | `modern`):
 
    ```bash
-   node auto.mjs --topic "<undisclosed topic>" --style color --out out.mp4
+   node auto.mjs --topic "<undisclosed topic>" --style color --out out.mp4 --acceptance
    ```
 
 3. The pipeline does the rest unattended: topic → Ollama/Qwen3 storyboard
@@ -74,7 +74,11 @@ of the following are kept and reported, pass or fail:
   standalone as `node qa.mjs --storyboard file.json`; `--no-fixes`
   reports without applying automatic fixes).
 - **Run log**: stage timings (storyboard generation, repairs, QA, TTS,
-  render), model/style/topic, engine version, and the **$0 cost** line.
+  render), model/style/topic, engine version, git SHA, prompt SHA-256,
+  model version, video SHA-256, and the **$0 cost** line. The run
+  directory holds a physical MP4 copy (never a symlink to `--out`).
+- **Acceptance mode** (`--acceptance`): QA failure or skipped QA fails
+  the run with a non-zero exit code; all artifacts are preserved.
 - **The MP4** itself.
 
 Nothing is deleted because it looks bad — a failed or ugly first

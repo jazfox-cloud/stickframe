@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# If this file lost its executable bit in transit (some upload paths
+# strip file modes), run:  chmod +x setup-mac.sh   — or invoke it as
+# `bash setup-mac.sh`, which needs no executable bit.
 # StickFrame — macOS setup (Apple Silicon / Intel; target: M5 / 24 GB).
 #
 # Idempotent-ish: checks before installing, never deletes anything, and

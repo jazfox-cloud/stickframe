@@ -1171,8 +1171,9 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
             ctx.lineTo(cx + Math.cos(a0) * R, cy + Math.sin(a0) * R);
             ctx.stroke();
           }
-          // % label mid-slice when fully revealed
-          if (visEnd >= a1 - 0.01 && frac > 0.07) {
+          // % label mid-slice when fully revealed (never when
+          // qualitative: relative slices only, no numbers shown)
+          if (el.qualitative !== true && visEnd >= a1 - 0.01 && frac > 0.07) {
             const mid = (a0 + a1) / 2, rr = (R + rIn) / 2;
             text(ctx, theme, `${Math.round(frac * 100)}%`,
               cx + Math.cos(mid) * rr, cy + Math.sin(mid) * rr, 46,
@@ -1182,8 +1183,9 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
         drawn += frac;
         a0 = a1;
       });
-      // center label
-      if (progress > 0.5) {
+      // center label: qualitative donuts show NO total (only an
+      // explicit qualitative el.text word, if provided)
+      if (progress > 0.5 && (el.qualitative !== true || el.text)) {
         ctx.globalAlpha = clamp((progress - 0.5) * 2.5, 0, 1);
         fitWrappedText(ctx, theme, el.text ?? `${total}`, cx, -8, 64, 160, 110, theme.ink);
         if (!el.text) text(ctx, theme, 'total', cx, 42, 38, theme.inkSoft);

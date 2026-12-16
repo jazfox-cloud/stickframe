@@ -11,7 +11,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateStoryboard, validateSourceRecord, containsStatisticToken } from '../src/storyboard.mjs';
 import { ollamaChat, ollamaHealth } from '../src/ollama.mjs';
-import { autoGenerate, parseStoryboardJson, CATALOGS } from '../src/pipeline.mjs';
+import { autoGenerate, parseStoryboardJson, validationErrors, CATALOGS } from '../src/pipeline.mjs';
+import { drawDiagram } from '../src/library.mjs';
+import { getTheme } from '../src/theme.mjs';
+import { drawCharacter, evalActionTrack } from '../src/rig.mjs';
+import { qaStoryboard } from '../src/qa.mjs';
+import { normalizeStoryboard } from '../src/storyboard.mjs';
+import { lstat, writeFile as writeFileFs } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let passed = 0;
@@ -24,7 +31,7 @@ function ok(name, fn) {
 const SOURCE = {
   name: 'Example Journal of Examples',
   url: 'https://example.org/study',
-  value: '85% of participants forgot the name',
+  value: '85% of participants forgot the name, 15% remembered it (100 total)',
   checkedAt: '2026-12-14',
 };
 
@@ -201,14 +208,17 @@ await ok('ollama: 404 gives the ollama pull message; health lists models', async
 });
 
 // ---------------------------------------------------------- pipeline
-const stubRender = async ({ outPath }) => ({
+const stubRender = async ({ outPath }) => {
+  await writeFileFs(outPath, 'STUB-MP4');
+  return {
   outPath, style: 'color', title: 'Test Board', scenes: 1,
   sceneDurations: [4.2], totalDurationSec: 4.2, frames: 126, fps: 30,
   tts: { engine: 'stub', voice: 'stub', ms: 12, cachedScenes: 1 },
   ttsCachedScenes: 1, renderMs: 3000,
   stages: { ttsMs: 12, frameRenderMs: 2000, encodeMs: 1000, totalMs: 3012 },
   totalMs: 3012, apiCostUsd: 0, sfxCues: 0,
-});
+  };
+};
 
 await ok('pipeline: repair loop fixes unknown action + unsourced chart, attempts preserved', async () => {
   const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
@@ -300,6 +310,171 @@ await ok('pipeline: invalid mock storyboard fails validation (no silent fix)', a
   await assert.rejects(
     autoGenerate({ mockStoryboard: board(chart({ sourced: true })), runsDir, render: false, log: () => {} }),
     /mock storyboard failed validation/);
+});
+
+
+// ------------------------------------------------- Codex review regressions
+await ok('regression: scenes as object is invalid and enters repair (not valid:true)', async () => {
+  const bad = { version: 1, title: 'X', characters: {}, scenes: { 0: { narration: 'hi' } } };
+  const errs = validationErrors(bad);
+  assert.ok(errs.length > 0 && /scenes must be a non-empty array/.test(errs[0]));
+  assert.ok(validationErrors(null).length > 0);
+  assert.ok(validationErrors('nope').length > 0);
+  assert.ok(validationErrors(board(null)).length === 0);
+  const badProps = board(null); badProps.scenes[0].props = 'phone';
+  assert.ok(validationErrors(badProps).some((e) => /props must be an array/.test(e)));
+  // repair loop: first reply scenes-as-object, second valid
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  const replies = [JSON.stringify(bad), JSON.stringify(board(chart({ qualitative: true })))];
+  let n = 0;
+  const fetchImpl = async () => ollamaReply(replies[n++]);
+  const result = await autoGenerate({
+    topic: 'repair scenes object', runsDir, render: false, fetchImpl, log: () => {},
+  });
+  assert.equal(result.attempts, 2);
+  assert.equal(result.runLog.attemptDetails[0].valid, false);
+});
+
+await ok('regression: statistics checked in title/narration/text/diagram fields + value consistency', () => {
+  const t1 = board(null); t1.title = 'Why 85% of people forget';
+  assert.ok(errorsOf(t1).some((e) => /title/.test(e)));
+  const t2 = board(null); t2.source = SOURCE;
+  assert.deepEqual(errorsOf(t2), []);
+  const n1 = board(null); n1.scenes[0].narration = 'Studies show 85% of people forget names.';
+  assert.ok(errorsOf(n1).some((e) => /narration/.test(e)));
+  const n2 = board(null);
+  n2.scenes[0].narration = 'Studies show 85% of people forget names.';
+  n2.scenes[0].source = SOURCE;
+  assert.deepEqual(errorsOf(n2), []);
+  const n3 = board(null);
+  n3.scenes[0].narration = 'A full 42% of people forget names.';
+  n3.scenes[0].source = SOURCE; // 42 not in source.value
+  assert.ok(errorsOf(n3).some((e) => /does not appear in source\.value/.test(e)));
+  const x1 = board(null); x1.scenes[0].text = { content: '85% FORGET', position: 'top' };
+  assert.ok(errorsOf(x1).some((e) => /text\.content/.test(e)));
+  const d1 = board({ type: 'thought-bubble', text: '85% sure I knew it' });
+  assert.ok(errorsOf(d1).some((e) => /diagram\.text/.test(e)));
+  const d2 = board({ type: 'arrow-flow', items: [{ label: '85% fail' }, { label: 'retry' }] });
+  assert.ok(errorsOf(d2).some((e) => /item label/.test(e)));
+  // chart values inconsistent with cited source
+  const c1 = board(chart({ source: { ...SOURCE, value: '85% forgot' } }));
+  assert.ok(errorsOf(c1).some((e) => /does not appear in source\.value/.test(e)));
+  const c2 = board({ ...chart(), type: 'donut', source: SOURCE });
+  assert.deepEqual(errorsOf(c2), []); // 85/15 slices + total 100 all in source
+});
+
+function recordingCtx() {
+  const texts = [];
+  const ctx = new Proxy({ texts }, {
+    get(t, k) {
+      if (k === 'texts') return texts;
+      if (k === 'measureText') return (str) => ({ width: String(str).length * 20 });
+      if (k === 'fillText') return (str) => texts.push(String(str));
+      if (k === 'createLinearGradient' || k === 'createRadialGradient')
+        return () => ({ addColorStop() {} });
+      if (typeof t[k] !== 'undefined') return t[k];
+      return () => {};
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return ctx;
+}
+
+await ok('regression: qualitative donut draws no % and no total; numeric donut does', () => {
+  const items = [{ label: 'Face', value: 85 }, { label: 'Name', value: 15 }];
+  const q = recordingCtx();
+  drawDiagram(q, { type: 'donut', x: 540, y: 680, qualitative: true, items },
+    getTheme('color'), 1, 0, 0);
+  assert.ok(!q.texts.some((t) => t.includes('%')), `qualitative donut drew %: ${q.texts}`);
+  assert.ok(!q.texts.includes('100') && !q.texts.includes('total'),
+    `qualitative donut drew total: ${q.texts}`);
+  assert.ok(q.texts.includes('Face') && q.texts.includes('Name'));
+  const num = recordingCtx();
+  drawDiagram(num, { type: 'donut', x: 540, y: 680, items }, getTheme('color'), 1, 0, 0);
+  assert.ok(num.texts.includes('85%') && num.texts.includes('15%'));
+  assert.ok(num.texts.includes('100') && num.texts.includes('total'));
+});
+
+await ok('regression: bw head is opaque over dark background (no see-through face)', async () => {
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const canvas = createCanvas(1080, 1920);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#202020'; // dark "building" behind the character
+  ctx.fillRect(0, 0, 1080, 1920);
+  const pose = evalActionTrack([{ action: 'idle', at: 0 }], 0.5, 4);
+  const J = drawCharacter(ctx, pose,
+    { x: 540, groundY: 1520, scale: 1, facing: 1 },
+    'neutral', { hair: 'bun', shirt: 'blue' }, getTheme('bw'), 0.5, 0);
+  // sample inside the head, away from face features/hair sweep
+  const px = ctx.getImageData(Math.round(J.head.x - J.headR * 0.55),
+    Math.round(J.head.y + J.headR * 0.45), 1, 1).data;
+  assert.ok(px[0] > 240 && px[1] > 240 && px[2] > 240,
+    `head interior should be opaque white in bw, got rgb(${px[0]},${px[1]},${px[2]})`);
+});
+
+await ok('regression: run video is a physical copy with hashes + provenance in log', async () => {
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  const outPath = path.join(runsDir, 'out.mp4');
+  const renderImpl = async (opts) => {
+    const stats = await stubRender(opts);
+    await writeFileFs(opts.outPath, 'FAKE-MP4-BYTES');
+    return stats;
+  };
+  const result = await autoGenerate({
+    topic: 'copy check', runsDir, outPath,
+    fetchImpl: async () => ollamaReply(JSON.stringify(board(chart({ qualitative: true })))),
+    generateVideoImpl: renderImpl, log: () => {},
+  });
+  const runVideo = path.join(result.runDir, 'video.mp4');
+  const st = await lstat(runVideo);
+  assert.equal(st.isSymbolicLink(), false, 'run video must not be a symlink');
+  assert.equal(await readFile(runVideo, 'utf8'), 'FAKE-MP4-BYTES');
+  const expectSha = createHash('sha256').update('FAKE-MP4-BYTES').digest('hex');
+  assert.equal(result.runLog.output.videoSha256, expectSha);
+  assert.match(result.runLog.promptSha256, /^[0-9a-f]{64}$/);
+  assert.equal(result.runLog.modelVersion, 'qwen3:8b');
+  assert.ok('gitSha' in result.runLog && result.runLog.gitSha.length > 0);
+  assert.equal(result.runLog.engineVersion, '3.0.1-frozen');
+  // overwriting --out later must not change the run copy
+  await writeFileFs(outPath, 'OVERWRITTEN');
+  assert.equal(await readFile(runVideo, 'utf8'), 'FAKE-MP4-BYTES');
+});
+
+await ok('regression: acceptance mode fails on QA failure, artifacts preserved', async () => {
+  const runsDir = await mkdtemp(path.join(os.tmpdir(), 'stickframe-runs-'));
+  // diagram far outside safe area even after fixes clamp? x=2000 clamps;
+  // use a label that cannot fit -> text-overflow QA failure
+  const badQa = board({
+    type: 'callout', x: 540, y: 680,
+    text: 'supercalifragilisticexpialidocious '.repeat(6).trim(),
+  });
+  await assert.rejects(
+    autoGenerate({
+      mockStoryboard: badQa, runsDir, render: false, acceptance: true, log: () => {},
+    }),
+    /ACCEPTANCE FAILED/);
+  const [runName] = await readdir(runsDir);
+  const files = await readdir(path.join(runsDir, runName));
+  for (const f of ['attempt-1.raw.txt', 'storyboard-final.json', 'qa-report.json', 'run-log.json'])
+    assert.ok(files.includes(f), `acceptance artifacts missing ${f}`);
+  const qaReport = JSON.parse(await readFile(path.join(runsDir, runName, 'qa-report.json'), 'utf8'));
+  assert.equal(qaReport.pass, false, 'real failing QA report preserved, not placeholder');
+  // same board without acceptance: succeeds with QA warning only
+  const okRun = await autoGenerate({
+    mockStoryboard: badQa, runsDir, render: false, log: () => {},
+  });
+  assert.equal(okRun.qa.pass, false);
+});
+
+await ok('regression: QA caption-region + key-action-frame checks exist and pass on V2', () => {
+  const v2 = JSON.parse(readFileSync(path.join(ROOT, 'samples/storyboard-v2.json'), 'utf8'));
+  const result = qaStoryboard(normalizeStoryboard(v2), { applyFixes: true });
+  const ids = result.checks.map((c) => c.id);
+  assert.ok(ids.includes('caption-region') && ids.includes('key-action-frame'));
+  assert.equal(result.pass, true, result.summary);
+  const noFix = qaStoryboard(normalizeStoryboard(v2), { applyFixes: false });
+  assert.equal(noFix.pass, false);
+  assert.equal(noFix.checks.reduce((n, c) => n + c.failures.length, 0), 5);
 });
 
 console.log(`\n${passed} tests passed`);

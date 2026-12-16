@@ -43,23 +43,14 @@ try {
   process.exit(2);
 }
 
-// Real canvas text measurement with the bundled display font; falls
-// back to layout.mjs's proportional approximation if canvas is absent.
-let measure;
-try {
-  const { createCanvas } = await import('@napi-rs/canvas');
-  const { registerFonts } = await import('./src/fonts.mjs');
-  registerFonts();
-  const ctx = createCanvas(16, 16).getContext('2d');
-  measure = (text, size) => {
-    ctx.font = `${size}px PatrickHand`;
-    return ctx.measureText(String(text)).width;
-  };
-} catch {
-  measure = undefined;
-}
+// Real canvas text measurement with the bundled fonts — identical to
+// the renderer (display font for diagram labels, subtitle font for
+// captions); falls back to approximation only if canvas is absent.
+import { getTheme } from './src/theme.mjs';
+import { canvasMeasures } from './src/measure.mjs';
+const { measure, captionMeasure } = await canvasMeasures(getTheme('color'));
 
-const result = qaStoryboard(sb, { applyFixes, measure });
+const result = qaStoryboard(sb, { applyFixes, measure, captionMeasure });
 
 if (json) {
   console.log(JSON.stringify(result, null, 2));

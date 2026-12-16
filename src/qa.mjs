@@ -37,7 +37,8 @@
 
 import { W, H } from './drawutil.mjs';
 import { SAFE_RECT, computeLayout } from './layout.mjs';
-import { prepareScene } from './renderer.mjs';
+import { prepareScene, captionLayout, CAPTION_ZONE } from './renderer.mjs';
+import { buildCues } from './subtitles.mjs';
 
 const CHECK_IDS = [
   'out-of-bounds',
@@ -46,6 +47,8 @@ const CHECK_IDS = [
   'label-occlusion',
   'bubble-tail',
   'camera-composition',
+  'caption-region',
+  'key-action-frame',
 ];
 
 const right = (r) => r.x + r.w;
@@ -75,7 +78,20 @@ function describeRect(r) {
 
 export function qaStoryboard(sbNormalized, opts = {}) {
   const applyFixes = opts.applyFixes ?? true;
-  const sampleFracs = opts.sampleFracs ?? [0.15, 0.35, 0.55, 0.75, 0.95];
+  const baseFracs = opts.sampleFracs ?? [0.15, 0.35, 0.55, 0.75, 0.95];
+  // Key action frames: just after each action/expression starts (pose
+  // committed) + diagram fully revealed. All composition checks run at
+  // these fractions too, not only at the fixed samples.
+  const keyFracsFor = (scene) => {
+    if (opts.keyFrames === false) return [];
+    const fracs = new Set();
+    for (const ch of scene.characters ?? []) {
+      for (const a of ch.actions ?? []) fracs.add(Math.min(0.98, (a.at ?? 0) + 0.08));
+      for (const e of ch.expressions ?? []) fracs.add(Math.min(0.98, (e.at ?? 0) + 0.05));
+    }
+    if (scene.diagram) fracs.add(0.75);
+    return [...fracs].map((f) => Math.round(f * 100) / 100);
+  };
   const sceneDurs = opts.sceneDurs ?? sbNormalized.scenes.map((sc) => {
     const words = String(sc.narration ?? '').split(/\s+/).filter(Boolean).length;
     return Math.max(1, words / 2.5);
@@ -98,6 +114,23 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     const prep = prepareScene(scene, sceneDurs[sceneIdx] ?? 4.6, prevEndPoses);
     prevEndPoses = prep.endPoses;
     const primaryId = scene.camera?.follow ?? prep.chars[0]?.id ?? null;
+    const sampleFracs = [...new Set([...baseFracs, ...keyFracsFor(scene)])]
+      .sort((a, b) => a - b);
+    const keyFracSet = new Set(keyFracsFor(scene));
+
+    // ---- caption-region (actual rendered caption block) ----
+    const captionMeasure = opts.captionMeasure ?? opts.measure ??
+      ((text, size) => 0.5 * size * String(text).length);
+    for (const cue of buildCues(scene.narration ?? '', sceneDurs[sceneIdx] ?? 4.6)) {
+      const cap = captionLayout(cue, captionMeasure);
+      const over = overflowPx(cap.backdrop, CAPTION_ZONE);
+      if (over > 1 || cap.lines.length > 3) {
+        fail('caption-region', sceneIdx,
+          Math.round((cue.start / (sceneDurs[sceneIdx] ?? 4.6)) * 100) / 100,
+          `caption:${cue.text.slice(0, 32)}`, Math.max(over, cap.lines.length * 10),
+          `caption "${cue.text}" renders ${cap.lines.length} line(s), backdrop ${describeRect(cap.backdrop)} extends ${fmt(over)}px outside caption zone ${describeRect(CAPTION_ZONE)}`);
+      }
+    }
 
     for (const frac of sampleFracs) {
       const layout = computeLayout(prep, frac, { applyFixes, measure: opts.measure });
@@ -215,6 +248,18 @@ export function qaStoryboard(sbNormalized, opts = {}) {
             `diagram "${layout.diagram.type}" bbox ${describeRect(layout.diagram.bbox)} is not fully in frame (${fmt(over)}px clipped)`);
         }
       }
+
+      // ---- key-action-frame: acting characters framed at action beats ----
+      if (keyFracSet.has(frac)) {
+        for (const ch of layout.chars) {
+          const over = overflowPx(
+            { x: ch.head.x, y: ch.head.y, w: 0, h: 0 }, { x: 0, y: 0, w: W, h: H });
+          if (over > 1 && ch.id === primaryId) {
+            fail('key-action-frame', sceneIdx, frac, `head:${ch.id}`, over,
+              `at key action frame frac ${frac}, primary character "${ch.id}" head (${fmt(ch.head.x)},${fmt(ch.head.y)}) is ${fmt(over)}px outside the frame`);
+          }
+        }
+      }
     }
   });
 
@@ -227,7 +272,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
   const pass = checks.every((c) => c.pass);
   const failCount = checks.reduce((n, c) => n + c.failures.length, 0);
   const summary = pass
-    ? `PASS: ${sbNormalized.scenes.length} scenes x ${sampleFracs.length} sampled frames, all ${checks.length} composition checks clean (fixes ${applyFixes ? 'on' : 'off'}).`
+    ? `PASS: ${sbNormalized.scenes.length} scenes, base+key-action sampled frames, all ${checks.length} composition checks clean (fixes ${applyFixes ? 'on' : 'off'}).`
     : `FAIL: ${failCount} failure(s) across ${checks.filter((c) => !c.pass).length} check(s) in ${sbNormalized.scenes.length} scenes (fixes ${applyFixes ? 'on' : 'off'}).`;
   return { pass, checks, summary };
 }

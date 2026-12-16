@@ -13,7 +13,7 @@
   "scripts": {
     "demo": "node auto.mjs --topic \"why phone batteries die in winter\" --style color --out out.mp4",
     "qa": "node qa.mjs --storyboard samples/storyboard-v2.json",
-    "sample": "node generate.mjs --storyboard samples/storyboard-30s.json --style color --out samples/sample-30s.mp4",
+    "sample": "node generate.mjs --storyboard samples/storyboard-v2.json --style color --out out-v2.mp4",
     "sample:v2": "node generate.mjs --storyboard samples/storyboard-v2.json --style color --out out-v2.mp4",
     "serve": "python3 -m http.server 8321",
     "start": "node auto.mjs --topic \"why phone batteries die in winter\" --style color --out out.mp4",
@@ -22,5 +22,5 @@
     "auto:demo": "node auto.mjs --mock-storyboard samples/storyboard-v2.json --style color --out /tmp/auto-demo.mp4"
   },
   "type": "module",
-  "version": "3.0.0"
+  "version": "3.0.1"
 }

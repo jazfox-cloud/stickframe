@@ -102,11 +102,16 @@ thought-bubble, arrow-flow, name-link, attention-split.
              "value": "<statistic as published>", "checkedAt": "YYYY-MM-DD"}
   "sourced": true alone is rejected. If you are not certain of the
   publication, the URL, and the value, do NOT guess — go qualitative.
-  The same rule applies everywhere numbers appear: a callout whose text
-  contains a statistic (a % sign, a number ≥100, or a decimal), an
-  attention-split label/caption containing % or digits, and on-screen
-  text like "85% FACE" all require that source record. Never invent a
-  statistic, a publication, or a URL to satisfy the validator.
+  The same rule applies everywhere numbers appear: the title, the
+  narration (it is spoken and shown as captions), on-screen text like
+  "85% FACE", a callout whose text contains a statistic (a % sign, a
+  number ≥100, or a decimal), diagram titles/text/labels/captions, and
+  an attention-split label/caption containing % or digits all require
+  that source record (top-level "source" for the title, scene-level
+  "source" for narration/text, diagram "source" for diagram fields).
+  Every displayed number must literally appear in source.value —
+  chart values that don't match the cited source are rejected. Never
+  invent a statistic, a publication, or a URL to satisfy the validator.
 - attention-split: qualitative resource split, items [{label, level 0..1,
   caption}] x2 — vessels fill to very different levels, labels/captions
   are words only, no % and no digits ("almost everything" / "almost

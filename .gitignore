@@ -1,7 +1,9 @@
 # StickFrame — prepared for the jazfox-cloud/stickframe GitHub repo.
-# NOTE: samples/*.mp4 are intentionally NOT ignored. sample-v2.mp4 (~12 MB)
-# and sample-30s.mp4 (~8.8 MB) are tracked as frozen baseline evidence
-# (both well under GitHub's 100 MB per-file limit); see README.md.
+# NOTE: samples/*.mp4 are intentionally NOT ignored. sample-v2.mp4 (~12 MB),
+# sample-30s.mp4 (~8.8 MB) and the three style-*.mp4 samples are tracked
+# as frozen baseline evidence (all well under GitHub's 100 MB per-file
+# limit), as are assets/fonts/*.ttf; see README.md. The snapshot-push
+# channel is text-only, so binaries need a normal git push.
 
 # Dependencies (reinstalled by npm install / setup-mac.sh)
 node_modules/

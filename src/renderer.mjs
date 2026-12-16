@@ -320,32 +320,55 @@ function drawOnScreenText(ctx, text, theme, scale, frameSeed) {
   ctx.restore();
 }
 
-function drawSubtitle(ctx, cue, t, theme) {
-  const fontSize = 57;
-  ctx.save();
-  ctx.font = `${fontSize}px ${theme.fontSub}`;
-  ctx.textBaseline = 'middle';
-  // wrap words into lines <= 920px
+// Caption geometry: single source of truth shared by the renderer
+// (drawSubtitle) and frame QA (caption-region check), so QA measures
+// the actual caption block that renders. measure(text, size) => px,
+// using the subtitle font (theme.fontSub) at CAPTION_FONT_SIZE.
+export const CAPTION_FONT_SIZE = 57;
+export const CAPTION_CENTER = { x: 505, y: 1575 };
+export const CAPTION_MAX_LINE_W = 860;
+// Region the caption backdrop must stay inside: below the action safe
+// area, above the Shorts bottom UI, clear of the right rail.
+export const CAPTION_ZONE = { x: 40, y: 1360, w: 1000, h: 380 };
+
+export function captionLayout(cue, measure) {
+  const fontSize = CAPTION_FONT_SIZE;
+  const spaceW = measure(' ', fontSize);
   const lines = [[]];
   let lineW = 0;
-  const spaceW = ctx.measureText(' ').width;
   for (const word of cue.words) {
-    const ww = ctx.measureText(word.w).width;
-    if (lineW + ww > 860 && lines[lines.length - 1].length) { lines.push([]); lineW = 0; }
+    const ww = measure(word.w, fontSize);
+    if (lineW + ww > CAPTION_MAX_LINE_W && lines[lines.length - 1].length) { lines.push([]); lineW = 0; }
     lines[lines.length - 1].push({ ...word, width: ww });
     lineW += ww + spaceW;
   }
   const lineH = fontSize * 1.28;
   const blockH = lines.length * lineH;
-  const cy = 1575; const cxCap = 505;
-  const maxLineW = Math.max(...lines.map((l) => l.reduce((a, w) => a + w.width, 0) + spaceW * (l.length - 1)));
-  // backdrop
+  const { x: cxCap, y: cy } = CAPTION_CENTER;
+  const lineWidths = lines.map((l) =>
+    l.reduce((a, w) => a + w.width, 0) + spaceW * Math.max(0, l.length - 1));
+  const maxLineW = Math.max(...lineWidths, 0);
+  const backdrop = {
+    x: cxCap - maxLineW / 2 - 34,
+    y: cy - blockH / 2 - 22,
+    w: maxLineW + 68,
+    h: blockH + 44,
+  };
+  return { lines, lineWidths, maxLineW, lineH, blockH, backdrop, fontSize, spaceW };
+}
+
+function drawSubtitle(ctx, cue, t, theme) {
+  ctx.save();
+  ctx.font = `${CAPTION_FONT_SIZE}px ${theme.fontSub}`;
+  ctx.textBaseline = 'middle';
+  const { lines, lineWidths, lineH, blockH, backdrop, spaceW } =
+    captionLayout(cue, (text) => ctx.measureText(text).width);
+  const { x: cxCap, y: cy } = CAPTION_CENTER;
   ctx.fillStyle = theme.subBg;
-  roundRectPath(ctx, cxCap - maxLineW / 2 - 34, cy - blockH / 2 - 22, maxLineW + 68, blockH + 44, 26);
+  roundRectPath(ctx, backdrop.x, backdrop.y, backdrop.w, backdrop.h, 26);
   ctx.fill();
-  // words with karaoke highlight
   lines.forEach((line, li) => {
-    const totalW = line.reduce((a, w) => a + w.width, 0) + spaceW * (line.length - 1);
+    const totalW = lineWidths[li];
     let x = cxCap - totalW / 2;
     const y = cy - blockH / 2 + lineH * (li + 0.5);
     ctx.textAlign = 'left';

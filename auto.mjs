@@ -59,6 +59,7 @@ try {
     host: args.host ?? DEFAULT_OLLAMA_HOST,
     maxRepairs,
     mockStoryboard: args['mock-storyboard'],
+    acceptance: args.acceptance === true,
     workDir: args['work-dir'],
   });
   const s = runLog.stages;
@@ -73,6 +74,8 @@ try {
   console.log('api cost: $0 (zero paid API: local Ollama + Kokoro + ffmpeg)');
   if (qa && qa.pass === false)
     console.log('WARNING: QA checks failed — see qa-report.json in the run dir.');
+  if (args.acceptance === true)
+    console.log('acceptance mode: QA passed (failure or skipped QA would exit non-zero)');
 } catch (e) {
   console.error(`FAILED: ${e.message}`);
   process.exit(1);

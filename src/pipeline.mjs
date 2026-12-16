@@ -10,13 +10,33 @@
 // NEVER hand-edited in the auto path — repairs come from the model, or
 // the run fails with the attempts on disk.
 
-import { mkdir, readFile, writeFile, symlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt } from './providers.mjs';
 import { ollamaChat, DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL } from './ollama.mjs';
 import { validateStoryboard, normalizeStoryboard } from './storyboard.mjs';
 import * as library from './library.mjs';
+import { getTheme } from './theme.mjs';
+import { canvasMeasures } from './measure.mjs';
+
+export const ENGINE_VERSION = '3.0.1-frozen';
+
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+// Git SHA of the engine checkout, for run provenance. Falls back to
+// STICKFRAME_GIT_SHA (set by packaging) or an explicit unknown marker —
+// never a fabricated SHA.
+export function gitSha() {
+  return new Promise((resolve) => {
+    if (process.env.STICKFRAME_GIT_SHA) return resolve(process.env.STICKFRAME_GIT_SHA);
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: PROJECT_ROOT }, (e, stdout) => {
+      resolve(e ? 'unknown (not a git checkout)' : stdout.trim());
+    });
+  });
+}
 
 const PROJECT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const CATALOGS = {
@@ -57,12 +77,18 @@ export function parseStoryboardJson(raw) {
   }
 }
 
-function validationErrors(storyboard) {
+// Validation errors for the repair loop. NEVER returns [] on a throw:
+// non-standard model output (scenes as object, props as string, ...)
+// must enter repair, not be misjudged valid.
+export function validationErrors(storyboard) {
   try {
     validateStoryboard(storyboard, CATALOGS);
     return [];
   } catch (e) {
-    return e.message.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
+    const lines = String(e?.message ?? e).split('\n')
+      .filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
+    return lines.length ? lines
+      : [`storyboard failed validation: ${e?.message ?? e}. Return a storyboard JSON object with "version": 1 and "scenes" as an array of scene objects.`];
   }
 }
 
@@ -87,13 +113,16 @@ const MOCK_NOTE = 'mock storyboard (no LLM run): VM RAM insufficient for qwen3:8
  * @param {string} [opts.workDir] TTS cache dir (default: samples/.work,
  *        the shared cache the sample renders use, so re-renders hit it)
  * @param {Function} [opts.log=console.log]
+ * @param {boolean} [opts.acceptance=false] formal acceptance mode: QA
+ *        failure OR skipped QA fails the run (throw after artifacts +
+ *        run log are written; CLI exits non-zero). All artifacts kept.
  * @returns {Promise<{outPath, runDir, storyboard, attempts, qa, runLog, stats}>}
  */
 export async function autoGenerate({
   topic, script, style = 'color', outPath, runsDir = 'runs',
   model = DEFAULT_OLLAMA_MODEL, host = DEFAULT_OLLAMA_HOST,
   maxRepairs = 3, fetchImpl, mockStoryboard, render = true,
-  generateVideoImpl, workDir, log = console.log,
+  generateVideoImpl, workDir, log = console.log, acceptance = false,
 } = {}) {
   if (!topic && !script && !mockStoryboard)
     throw new Error('autoGenerate needs a topic, a script, or mockStoryboard');
@@ -135,11 +164,21 @@ export async function autoGenerate({
   let qa = null;
   let qaMs = 0;
   let runError = null;
+  let promptDigest = null;
+  let modelVersion = mockStoryboard ? 'mock (no LLM)' : model;
+  let videoSha256 = null;
+  let measureSource = null;
+  const engineGitSha = await gitSha();
 
   const writeRunLog = async () => {
     const stages = stats?.stages ?? {};
     const runLog = {
       engine: 'stickframe',
+      engineVersion: ENGINE_VERSION,
+      gitSha: engineGitSha,
+      acceptance,
+      promptSha256: promptDigest,
+      modelVersion,
       topic: topic ?? script ?? mockObj?.title ?? slugSource,
       mode: mockStoryboard ? 'mock' : mode,
       style,
@@ -165,6 +204,7 @@ export async function autoGenerate({
         qa: {
           ms: Math.round(qaMs),
           pass: qa?.pass ?? null,
+          measure: measureSource,
           ...(qa?.skipped ? { skipped: qa.skipped } : {}),
           ...(qa?.summary ? { summary: qa.summary } : {}),
         },
@@ -177,6 +217,8 @@ export async function autoGenerate({
             durationSec: stats.totalDurationSec ?? null,
             frames: stats.frames ?? null,
             storyboardPath: path.join(path.resolve(runDir), 'storyboard-final.json'),
+            runVideoPath: path.join(path.resolve(runDir), 'video.mp4'),
+            videoSha256,
           }
         : { path: null, durationSec: null, frames: null, note: runError ? 'run failed before output' : 'render skipped (render:false)' },
       totalMs: Date.now() - tStart,
@@ -209,9 +251,11 @@ export async function autoGenerate({
         throw new Error(`mock storyboard failed validation:\n- ${errs.join('\n- ')}\n(see ${runDir}/attempt-1.errors.txt)`);
       }
       storyboard = parsed;
+      promptDigest = sha256(mockRaw);
       log('[validate] mock storyboard valid');
     } else {
       const prompt = await buildPrompt(topic ?? script, mode);
+      promptDigest = sha256(prompt);
       await writeFile(path.join(runDir, 'prompt.txt'), prompt);
       const messages = [{ role: 'user', content: prompt }];
       let lastErrors = [];
@@ -219,6 +263,7 @@ export async function autoGenerate({
         attempts = attempt;
         log(`[llm] attempt ${attempt}${attempt > 1 ? ` (repair ${attempt - 1}/${maxRepairs})` : ''}: ${model} @ ${host}`);
         const reply = await ollamaChat({ host, model, messages, fetchImpl });
+        if (reply.model) modelVersion = reply.model;
         llmMs += reply.durationMs;
         await writeFile(path.join(runDir, `attempt-${attempt}.raw.txt`), reply.content);
         let parsed = null;
@@ -274,11 +319,14 @@ export async function autoGenerate({
       const st = stats.stages ?? {};
       log(`[tts] ${(st.ttsMs ?? stats.tts?.ms ?? 0)}ms (${stats.ttsCachedScenes ?? stats.tts?.cachedScenes ?? 0} scene(s) cached)`);
       log(`[render] frame-render ${st.frameRenderMs ?? stats.renderMs ?? 0}ms + encode ${st.encodeMs ?? 0}ms`);
-      // link the video into the run dir so the run is self-describing
-      const linkPath = path.join(runDir, 'video.mp4');
-      if (path.resolve(linkPath) !== finalOutPath) {
-        try { await symlink(finalOutPath, linkPath); } catch { /* link is a nicety */ }
+      // Physical copy into the run dir (never a symlink: the --out file
+      // may be overwritten by a later run, which would silently change
+      // this run's evidence). Hash the copy for the run log.
+      const runVideoPath = path.join(runDir, 'video.mp4');
+      if (path.resolve(runVideoPath) !== finalOutPath) {
+        await copyFile(finalOutPath, runVideoPath);
       }
+      videoSha256 = sha256(await readFile(runVideoPath));
     } else {
       log('[render] skipped (render:false)');
     }
@@ -294,8 +342,11 @@ export async function autoGenerate({
       // applyFixes:true = QA verifies the frames that actually render
       // (renderer + QA share layout.mjs composition corrections);
       // false would measure raw storyboard staging instead.
+      const measures = await canvasMeasures(getTheme(style));
+      measureSource = measures.source;
       qa = await qaMod.qaStoryboard(normalizeStoryboard(storyboard), {
         sceneDurs, applyFixes: true,
+        measure: measures.measure, captionMeasure: measures.captionMeasure,
       });
       log(`[qa] pass=${qa.pass}${qa.summary ? ` — ${qa.summary}` : ''}`);
     } catch (e) {
@@ -305,13 +356,24 @@ export async function autoGenerate({
     }
     qaMs = Date.now() - tQa0;
     await writeFile(path.join(runDir, 'qa-report.json'), JSON.stringify(qa, null, 2) + '\n');
+    if (acceptance && qa.pass !== true) {
+      throw new Error(
+        `ACCEPTANCE FAILED: QA ${qa.skipped ? `skipped (${qa.skipped})` : 'failed'} — ` +
+        `in acceptance mode QA failure or skipped QA is a failed run. ` +
+        `All artifacts preserved in ${runDir} (attempts, storyboard-final.json, ` +
+        `video.mp4 copy, qa-report.json, run-log.json).`);
+    }
   } catch (e) {
     runError = e;
-    // keep a qa-report placeholder so the run dir shape is stable
-    try {
-      await writeFile(path.join(runDir, 'qa-report.json'),
-        JSON.stringify({ pass: null, skipped: `run failed before QA: ${e.message}` }, null, 2) + '\n');
-    } catch { /* run dir write already failing; surface original error */ }
+    // Keep a qa-report placeholder so the run dir shape is stable —
+    // but never overwrite a real QA report (acceptance failure keeps
+    // the actual failing report as evidence).
+    if (!qa) {
+      try {
+        await writeFile(path.join(runDir, 'qa-report.json'),
+          JSON.stringify({ pass: null, skipped: `run failed before QA: ${e.message}` }, null, 2) + '\n');
+      } catch { /* run dir write already failing; surface original error */ }
+    }
     await writeRunLog();
     throw e;
   }

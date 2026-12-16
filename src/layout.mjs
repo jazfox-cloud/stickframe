@@ -269,7 +269,7 @@ function diagramLocal(el, measure, anchorLocal) {
       data.forEach((d) => {
         const frac = Math.abs(d.value || 0) / total;
         const a1 = a0 + frac * Math.PI * 2;
-        if (frac > 0.07) {
+        if (el.qualitative !== true && frac > 0.07) {
           const mid = (a0 + a1) / 2, rr = (R + rIn) / 2;
           const txt = `${Math.round(frac * 100)}%`;
           add(label(measure, txt, 'slice', cx + Math.cos(mid) * rr, Math.sin(mid) * rr,
@@ -277,9 +277,11 @@ function diagramLocal(el, measure, anchorLocal) {
         }
         a0 = a1;
       });
-      add(label(measure, el.text ?? `${total}`, 'center', cx, -8,
-        fitWrapped(measure, el.text ?? `${total}`, 64, 160, 110), 160, 110));
-      if (!el.text) {
+      if (el.qualitative !== true || el.text) {
+        add(label(measure, el.text ?? `${total}`, 'center', cx, -8,
+          fitWrapped(measure, el.text ?? `${total}`, 64, 160, 110), 160, 110));
+      }
+      if (el.qualitative !== true && !el.text) {
         add(label(measure, 'total', 'center-sub', cx, 42,
           fitSingle(measure, 'total', 38, 160), 160, 44));
       }

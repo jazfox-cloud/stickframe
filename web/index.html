@@ -45,9 +45,10 @@
     </div>
     <p id="durSource" class="note">No storyboard loaded yet.</p>
     <fieldset class="styles">
-      <legend>Style (same storyboard, three themes)</legend>
+      <legend>Style (same storyboard, four themes)</legend>
       <label><input type="radio" name="style" value="bw"> B&amp;W hand-drawn</label>
       <label><input type="radio" name="style" value="color" checked> Color</label>
+      <label><input type="radio" name="style" value="modern"> Modern</label>
       <label><input type="radio" name="style" value="whiteboard"> Whiteboard</label>
     </fieldset>
     <ol id="sceneList" class="scenes"></ol>
@@ -58,7 +59,7 @@
     <p class="note">Drop a storyboard <code>.json</code> anywhere on this page, pick a file, paste JSON, or load the bundled sample.</p>
     <div class="row">
       <input id="fileInput" type="file" accept=".json,application/json">
-      <button id="loadSampleBtn">Load samples/storyboard-30s.json</button>
+      <button id="loadSampleBtn">Load samples/storyboard-v2.json</button>
     </div>
     <textarea id="pasteArea" rows="6" spellcheck="false" placeholder='Paste storyboard JSON here, then click "Load pasted JSON"'></textarea>
     <div class="row"><button id="loadPasteBtn">Load pasted JSON</button></div>

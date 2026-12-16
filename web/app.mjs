@@ -769,9 +769,9 @@ function wire() {
     loadStoryboardText($('pasteArea').value, 'pasted JSON'));
   $('loadSampleBtn').addEventListener('click', async () => {
     try {
-      const res = await fetch('../samples/storyboard-30s.json');
+      const res = await fetch('../samples/storyboard-v2.json');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      loadStoryboardText(await res.text(), 'samples/storyboard-30s.json');
+      loadStoryboardText(await res.text(), 'samples/storyboard-v2.json');
     } catch (e) {
       $('sbStatus').textContent =
         `✗ Could not load sample (${e.message}). Serve the project root: ` +

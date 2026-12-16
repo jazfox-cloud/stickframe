@@ -3,6 +3,46 @@
 All dates are the day the version was frozen/delivered. Cost note for every
 version: **$0 paid API** — local models and deterministic code only.
 
+## v3.0.1-frozen — 2026-12-15 (Codex independent-review fixes)
+
+Reliability/delivery fixes only — no new topic-specific assets, no
+blind test run, no payment/membership work. Codex pulled ea7dc95,
+ran 19/19 tests and reproduced 5 QA warnings with fixes off; the
+following were found by extra testing and fixed before re-freeze:
+
+- **Validator robustness** — non-standard model output (e.g. `scenes`
+  as an object) is now a repair-feeding validation error; the pipeline
+  never treats a validation exception as valid.
+- **Qualitative donut** — `qualitative:true` no longer draws slice
+  percentages or the center total (regression test asserts the actual
+  drawn text).
+- **Statistics coverage** — source-record checks now cover title,
+  narration/captions, on-screen text, and all diagram fields, and
+  displayed numbers must match `source.value`.
+- **B&W occlusion** — character head/bun/palms are opaque-filled in
+  every theme; background buildings no longer show through faces.
+- **Web defaults** — the web app loads the valid V2 storyboard by
+  default (not the legacy 30s board that fails validation) and offers
+  the Modern style.
+- **Run evidence** — each run stores a physical MP4 copy (no symlink
+  to the overwritable `--out` file) and logs git SHA, prompt SHA-256,
+  model version, and video SHA-256.
+- **Acceptance mode** — `node auto.mjs --acceptance`: QA failure or
+  skipped QA fails the run with a non-zero exit; all artifacts kept.
+- **QA fidelity** — pipeline QA uses real canvas text measurement
+  (same fonts as the renderer, display + subtitle), plus new
+  caption-region and key-action-frame checks (8 checks total; V2 with
+  fixes off still reports the same 5 warnings, fixes on passes).
+- **Tests** — 26 tests (19 existing + 7 regression), all passing.
+
+Known delivery limitation: the Muse snapshot-push channel is UTF-8
+text only, so binary files (fonts `.ttf`, sample/style `.mp4`,
+contact-sheet `.png`) and the `setup-mac.sh` executable bit cannot be
+pushed through it. They exist locally and are tracked in `.gitignore`
+intent; getting them into GitHub needs a normal `git push` from a
+machine with the files (see README "Repository contents"). The
+v3.0.1-frozen tag likewise needs a git/API route that can create refs.
+
 ## v3.0.0-frozen — 2026-12-14 (automation phase)
 
 The engine is frozen for the unseen-topic acceptance test

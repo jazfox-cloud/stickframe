@@ -696,7 +696,7 @@ export function drawCharacter(ctx, p, root, expression, look, theme, t, frameSee
   const drawHand = (hand, elbow, grip, sd) => {
     const ang = Math.atan2(hand.y - elbow.y, hand.x - elbow.x);
     const palmR = lw * 0.62;
-    ctx.fillStyle = theme.fillProps ? theme.palette.skin : theme.ink;
+    ctx.fillStyle = theme.palette.skin; // opaque palm in every theme
     ctx.beginPath(); ctx.arc(hand.x, hand.y, palmR, 0, TAU); ctx.fill();
     ctx.strokeStyle = theme.ink; ctx.lineWidth = lw * 0.72;
     ctx.beginPath(); ctx.arc(hand.x, hand.y, palmR, 0, TAU); ctx.stroke();
@@ -731,11 +731,11 @@ export function drawCharacter(ctx, p, root, expression, look, theme, t, frameSee
   };
   drawFoot(J.footL, J.kneeL, 45);
   drawFoot(J.footR, J.kneeR, 48);
-  // head
-  if (theme.fillProps) {
-    ctx.fillStyle = theme.palette.skin;
-    ctx.beginPath(); ctx.arc(J.head.x, J.head.y, J.headR, 0, TAU); ctx.fill();
-  }
+  // head: ALWAYS opaque-filled (skin color; white in bw/whiteboard) so
+  // background elements never show through the face, even when the
+  // theme disables prop fills (fillProps:false).
+  ctx.fillStyle = theme.palette.skin;
+  ctx.beginPath(); ctx.arc(J.head.x, J.head.y, J.headR, 0, TAU); ctx.fill();
   ctx.strokeStyle = theme.ink; ctx.lineWidth = lw;
   sketchCircle(ctx, J.head.x, J.head.y, J.headR, J.headR, { wobble: theme.wobble * s, seed: seed + 40, boil: boil * s, frameSeed });
 
@@ -770,6 +770,8 @@ function drawHair(ctx, J, look, theme, f, s, seed, frameSeed) {
     ctx.ellipse(cx + f * r * 0.95, cy - r * 0.32, r * 0.55, r * 0.14, f * 0.12, 0, TAU);
     ctx.fill();
   } else if (hair === 'bun') {
+    ctx.fillStyle = theme.palette.skin; // opaque bun, same occlusion rule as head
+    ctx.beginPath(); ctx.arc(cx - f * r * 0.72, cy - r * 0.78, r * 0.34, 0, TAU); ctx.fill();
     ctx.strokeStyle = theme.ink; ctx.lineWidth = theme.lineWidth * s * 0.8;
     sketchCircle(ctx, cx - f * r * 0.72, cy - r * 0.78, r * 0.34, r * 0.34, { wobble: 2 * s, seed: seed + 60, boil: theme.boil * s, frameSeed });
     // hair sweep
