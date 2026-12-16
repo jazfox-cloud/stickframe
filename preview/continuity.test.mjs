@@ -72,3 +72,34 @@ test('a negated switch does not put the device down or switch it off',()=>{
   assert.equal(s.characters[0].holds[0].state,'lit');
   assert.ok(!s.characters[0].holds[0].stateTo);
 });
+test('a pair can be introduced by plural roles or a meeting before the handshake',()=>{
+  for(const first of ['Two classmates stand in the hallway.','Two partners talk before practice.',
+    'You meet someone near the exit.','Two teammates arrive for training.']){
+    const [a,b,c]=scenes(first,'One explains a difficult choice.','Both clap for the speaker.');
+    assert.equal(a.characters.length,2,first);
+    assert.equal(b.characters[0].actions[0].action,'explain');
+    assert.ok(c.characters.every(x=>x.actions[0].action==='clap'));
+  }
+});
+test('a phone screen refers to the active device, and storage is not a table',()=>{
+  const [,b,c]=scenes('Pick up the mobile phone.','Switch off the screen now.','Slip it into your pocket.');
+  assert.equal(b.characters[0].holds[0].stateTo,'off');
+  assert.equal(c.characters[0].holds[0].state,'off');
+  assert.ok(!c.props.some(p=>p.id==='side-table'));
+  assert.ok(c._review);
+});
+test('a phone alert is not a second event during continued typing',()=>{
+  const [,,c]=scenes('Start typing at your laptop.','An alert lights up the phone.','Finish typing the final draft.');
+  assert.ok(c.props.some(p=>p.id==='phone'&&p.state==='lit'&&!p.stateTo));
+});
+test('compression and release keep one schematic across adjacent clauses',()=>{
+  const [a,b,c,d]=scenes('Gently squeeze a soft sponge.','The two sides move closer together.',
+    'Now release your grip slowly.','The ends move apart again.');
+  assert.deepEqual([a,b,c,d].map(s=>s.diagram?.change),['compress','compressed','release','rest']);
+});
+test('liquid levels distinguish a moving surface from an object floating with it',()=>{
+  const [a,b,c,d]=scenes('The liquid level slowly falls.','A cork falls with the liquid.',
+    'The water level is not rising.','The little leaf rises alone.');
+  assert.deepEqual([a,b,c,d].map(s=>s.diagram?.change),['drain','float-down',undefined,'rise']);
+  assert.equal(b.diagram.qualitative,true);
+});

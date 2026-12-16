@@ -1229,7 +1229,23 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
         ctx.lineWidth=9;ctx.strokeStyle=theme.ink;
         L(-30,0,30,0,21);PA([[6,-22],[30,0],[6,22]],22);ctx.restore();
       };
-      if(mode==='extend'||mode==='shrink'){
+      if(['fill','drain','float-up','float-down'].includes(mode)){
+        const up=mode==='fill'||mode==='float-up';
+        const y=lerp(74,-60,up?f:1-f);
+        ctx.fillStyle=theme.fillProps?P.blue:theme.inkSoft;
+        ctx.fillRect(-199,y,398,129-y);
+        PA([[-200,-130],[-200,130],[200,130],[200,-130]],41);
+        L(-198,y,198,y,42);
+        if(mode.startsWith('float-'))B(-72,y-50,144,54,14,P.orange,43);
+        arrow(254,0,0,up?-1:1);
+      }else if(['compress','compressed','release','rest'].includes(mode)){
+        const squeeze=mode==='compress'?f:mode==='release'?1-f:mode==='compressed'?1:0;
+        const x=112-46*squeeze,y=94+42*squeeze;
+        BL(0,0,x,y,P.orange,51);
+        if(theme.fillProps)BL(-x*.4,-y*.45,10,16,theme.bg,52);
+        const out=mode==='release'||mode==='rest';
+        for(const k of [-1,1])arrow(k*(x+66),0,out?k:-k,0);
+      }else if(mode==='extend'||mode==='shrink'){
         const grow=mode==='extend',start=grow?178:516,end=grow?516:178;
         const width=lerp(start,end,f);
         ghost(-264,-38,start,76);

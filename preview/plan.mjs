@@ -12,7 +12,7 @@ const rooms=[
   [/\b(street|sidewalk|traffic)\b/,'street'],
   [/\b(room|bedroom|home|desk|shelf|couch|window)\b/,'room']
 ];
-const pair=/\b(two (?:people|friends|students|colleagues|coworkers|neighbors|children|strangers|teammates|travelers|readers)|each other|one another|shake hands|handshake|teammate|colleague|friend|coworker|partner|neighbor|classmate)\b/;
+const pair=/\b(meet(?:s|ing)? (?:someone|somebody|a stranger)|two (?:classmates|partners|people|friends|students|colleagues|coworkers|neighbors|children|strangers|teammates|travelers|readers)|each other|one another|shake hands|handshake|teammate|colleague|friend|coworker|partner|neighbor|classmate)\b/;
 const book=/\b(books?|textbooks?|novels?|pages?|chapters?|notebooks?|journals?|diaries|diary|manual|magazine|paragraph|library|bookmark|reread|reading)\b/;
 const device=/\b(phone|smartphone|cellphone|mobile|notifications?|messages?|texts?|texting|scroll(?:s|ing)?|alerts?)\b/;
 const money=/\b(money|coins?|budget|prices?|spend(?:s|ing)?|bills?|costs?|savings|cash|payments?|pay|paid|expensive|purchase[sd]?|purchasing|buy(?:s|ing)?|wallet|total|expenses?)\b/;
@@ -25,7 +25,7 @@ const itemRules=[
   [/\b(umbrella|rain(?:y|ing)?|downpour)\b/,'umbrella','Rain'],
   [/\b(batter(?:y|ies)|charg(?:e|ing|er))\b/,'battery','Power'],
   [/\b(coffee|mug|cup|tea|cocoa)\b/,'coffee','Break'],
-  [/\b(plant|plants|houseplant|seedling|garden|flower|pot|leaves|leaf|roots?|sprout|soil|seed)\b/,'plant','Growth'],
+  [/\b(plant|plants|houseplant|seedling|flower|pot|leaves|leaf|roots?|sprout|soil|seed)\b/,'plant','Growth'],
   [/\b(schedule|calendar|appoint(?:ment|ments)|plan(?:ning)?|dates?|tomorrow|week)\b/,'calendar','Planning'],
   [/\b(idea|solution|inspiration)\b/,'lightbulb','Idea'],
   [/\b(brain|attention|memory|remember|focus)\b/,'brain','Attention'],
@@ -50,7 +50,7 @@ const gestureRules=[
 const partner=/^(?:(?:then|now|next|finally)[, ]+)?(?:(?:my|your|a|an|the) )?(?:other|partner|friend|colleague|neighbor|teammate|classmate|coworker|he|she)\b/;
 const portable=['box','coffee','key','battery','dumbbell','umbrella','plant'];
 const motion=/\b(lift\w*|carry|carrying|carries|take[sn]?|pick\w* up|holds?|holding|grab\w*|bring\w*|rais\w*)\b/;
-const put=/\b(put\w*|leave[sd]?|left|set[st]?|place[sd]?|placing|lay[sd]?|drop\w*)\b.{0,38}\b(down|on|away|aside|outside|back|behind|into|in|by|beside)\b/;
+const put=/\b(put\w*|slip\w*|tuck\w*|leave[sd]?|left|set[st]?|place[sd]?|placing|lay[sd]?|drop\w*)\b.{0,38}\b(down|on|away|aside|outside|back|behind|into|in|by|beside)\b/;
 const stop=/\b(ignore\w*|avoid\w*|never|do not|don['’]t|without|resist\w*|instead of|no more|skip\w*|refrain)\b/;
 const anaphor=/\b(it|its|them|this|that|again|another|same|back)\b/;
 
@@ -130,6 +130,14 @@ function release(s,ch,id,t,mem){
     if(powerOff&&h.state!=='off')Object.assign(h,{stateAt:.39,stateTo:'off'});
     mem.phone=/\b(away|outside)\b/.test(t)?'away':h.stateTo||h.state;
   }
+  if(/\b(?:in|into|inside)\b.{0,16}\b(pocket|purse|bag|backpack|drawer|suitcase)\b/.test(t)){
+    // No container asset yet. Show the lowering motion and flag the
+    // missing destination instead of inventing a landing surface.
+    ch.reach=[{limb:'handR',x:ch.x+55,y:1260,at:.16,until:.68}];
+    then(ch,'idle',.65);
+    review(s,'The prop is lowered. The container is not visible.');
+    return;
+  }
   const p=tabletop(s,id,h.stateTo||h.state);
   p.appearAt=h.until;
   ch.reach=[{limb:'handR',x:620,y:1220,at:.32,until:.74}];
@@ -150,7 +158,7 @@ function screen(s,ch,t,mem){
     object(s,ch,t,'laptop','type',mem);
     if(buzz&&!avoid){
       illuminate(s,p);
-      then(ch,'surprised',.44);feel(ch,'surprised',.47);
+      then(ch,'idle',.44);feel(ch,'surprised',.47);
       ch.gaze=[{at:.44,x:1,y:.2}];
     }
     mem.phone=p.stateTo||p.state;
@@ -199,12 +207,14 @@ function screen(s,ch,t,mem){
   }
   seated(s,ch,'sit-phone');
   const message=/\b(messages?|text\w*|chat|send\w*|reply|read\w*)\b/.test(t);
-  hold(ch,'phone','handR',.77,{state:'lit',...(message?{stateTo:'message',stateAt:.26}:{})});
+  const display=motion.test(t)&&mem.phoneHeld?mem.phone:'lit';
+  hold(ch,'phone','handR',.77,{state:display,...(message?{stateTo:'message',stateAt:.26}:{})});
   ch.reach=[{limb:'handR',x:630,y:1215,at:0,until:1}];
   if(mem.book&&!mem.closed)stage(s,'open-book',432,1372,.96,{state:'reading'});
   mem.phoneHeld=true;
-  mem.phone=message?'message':'lit';
+  mem.phone=message?'message':display;
   if(/\b(lose|lost|breaks|distract\w*)\b/.test(t))feel(ch,'worried');
+  if(/\b(scan\w*|ticket|barcode)\b/.test(t))review(s,'Check the phone contents and any scanning action.');
   label(s,message?'Message':'Phone');
 }
 
@@ -256,7 +266,9 @@ function conversation(s,ch,t,mem,gesture){
   if(listening||action==='explain'){
     const recipient=listening?speaking:listener;
     feel(recipient,'happy',.62);
-    then(recipient,'bow',.72);
+    if(listening&&/\b(ask\w*|answer\w*|repl\w*|respond\w*)\b/.test(t)){
+      then(listener,'idle',.48);then(speaking,'explain',.52);
+    }else then(recipient,'bow',.72);
   }else if(action==='wave')then(listener,'wave',.45);
   else if(!gesture&&!device.test(t))review(s,'Check the interaction between the two people.');
   if(device.test(t)&&!stop.test(t)){
@@ -326,7 +338,7 @@ const changes=[
   [/\b(rises?|rising|climbs?|moves? up|floats? up|higher)\b/,'rise','Rising'],
   [/\b(falls?|falling|sinks?|moves? down|drops? lower|lower)\b/,'fall','Falling']
 ];
-function illustrate(s,ch,t){
+function illustrate(s,ch,t,mem){
   if(stop.test(t)||/\b(not|no|less|unlike|if|before|might|could|may|cannot|can't|isn't|doesn't|won't|than)\b|\?/.test(t))return false;
   const flow=t.match(/\b(?:flow|travel|move|pass|transfer|spread|go|run|carry|send|push|pour)(?:s|es)?\b[^.,]*?\bfrom (?:the |a |an )?([a-z]+(?: [a-z]+)?) (?:to|into) (?:the |a |an )?([a-z]+(?: [a-z]+)?)[.!]?$/);
   const draw=t.match(/^(?:the |a |an )?([a-z]+) (?:takes?|absorbs?|draws?|pulls?|receives?) (?:the )?([a-z]+) from (?:your |the |a |an )?([a-z]+)[.!]?$/);
@@ -334,14 +346,31 @@ function illustrate(s,ch,t){
   const transfer=draw||send;
   const matches=changes.filter(([re])=>re.test(t));
   const graphic={x:540,y:532,scale:1.22,qualitative:true};
+  // Retain a single shape through compression and recovery. Require
+  // explicit material/action context, not just an adjective like "soft".
+  const squeeze=/\b(squeez\w*|compress\w*|squish\w*)\b/.test(t)&&
+    /\b(foam|rubber|sponge|ball|balloon|dough|clay|cushion|pillow)\b/.test(t);
+  const recovery=mem.shape&&/\b(release\w*|relax\w*|let go|springs? back|bounces? back|returns? to)\b/.test(t);
+  const continuing=mem.shape&&matches.length===1&&['closer','extend','apart'].includes(matches[0][1])&&
+    /\b(it|sides|ends|edges|shape|rubber|sponge|ball|balloon|dough|clay|cushion|pillow)\b/.test(t);
   const ends=flow?.slice(1)||(draw?[draw[3],draw[1]]:send?[send[1],send[3]]:null);
-  if(ends&&ends[0]!==ends[1]&&ends.every(x=>x.length<=14&&!/^(?:it|they|he|she|you|i|we|them|him|her)$/.test(x))){
+  if(squeeze||recovery||continuing){
+    const relaxing=recovery||continuing&&matches[0][1]==='apart';
+    const change=relaxing?(mem.shape==='rest'?'rest':'release'):mem.shape==='compressed'?'compressed':'compress';
+    s.diagram={...graphic,type:'change',change};
+    label(s,squeeze?'Squeeze':recovery?'Release':matches[0][2]);
+  }else if(ends&&ends[0]!==ends[1]&&ends.every(x=>x.length<=14&&!/^(?:it|they|he|she|you|i|we|them|him|her)$/.test(x))){
     if(transfer)label(s,transfer[2][0].toUpperCase()+transfer[2].slice(1));
     s.diagram={...graphic,type:'arrow-flow',items:ends.map(x=>({label:x[0].toUpperCase()+x.slice(1)}))};
   }else if(matches.length===1&&!/\b(no longer|longer (?:time|to)|takes? longer|falls? asleep|fall in love|lower case|separate (?:the|a|your))\b/.test(t)){
     const [,change,title]=matches[0];
-    s.diagram={...graphic,type:'change',change};
-    label(s,title);
+    const vertical=change==='rise'||change==='fall';
+    const coupled=vertical&&/\bwith (?:the )?(?:water|liquid|surface|tide)\b/.test(t);
+    const surface=vertical&&/\b(water|liquid|tide|fluid) (?:level|surface)\b/.test(t);
+    const movement=coupled?(change==='rise'?'float-up':'float-down'):
+      surface?(change==='rise'?'fill':'drain'):change;
+    s.diagram={...graphic,type:'change',change:movement};
+    label(s,coupled?'Together':surface?'Level':title);
   }else return false;
   // A plain insert keeps the diagram legible even over busy backgrounds.
   s.background='plain';
@@ -355,6 +384,7 @@ function illustrate(s,ch,t){
 
 function resolve(t,mem){
   if(mem.item&&/\b(it|them)\b/.test(t)&&!device.test(t)&&!book.test(t)&&(put.test(t)||/\b(keep|turn|switch) (it|them) (off|on)\b/.test(t)))return mem.item;
+  if(mem.item==='phone'&&/\b(screen|display)\b/.test(t)&&!computer.test(t))return 'phone';
   if(mem.item==='phone'&&/\b(it|that)\b/.test(t)&&stop.test(t)&&/\b(reading|typing|working)\b/.test(t))return 'phone';
   if(mem.cargo&&(/\b(it|them)\b/.test(t)||/^(?:you )?(?:pause|stop|wait)\b/.test(t))&&
      !device.test(t)&&!book.test(t)&&!computer.test(t)&&!money.test(t)&&!itemRules.some(([re,id])=>portable.includes(id)&&re.test(t)))return mem.cargo.id;
@@ -363,6 +393,9 @@ function resolve(t,mem){
   if(/\b(read|readers?|page|pages?|novels?|book|textbook|chapter|chapters?)\b/.test(t))return 'book';
   if(money.test(t)&&!/\bpay attention\b/.test(t))return 'coins';
   if(book.test(t))return 'book';
+  // Leaves can be a verb. A loose falling leaf is not a potted plant.
+  if(/\b(leaves|leaf)\b/.test(t)&&!/\b(plant|houseplant|pot|garden|seedling)\b/.test(t)&&
+      (mem.item!=='plant'||changes.some(([pattern])=>pattern.test(t))))return null;
   const explicit=itemRules.find(([pattern])=>pattern.test(t));
   if(explicit&&(!computer.test(t)||!['brain','lightbulb'].includes(explicit[1])))return explicit[1];
   if(computer.test(t))return 'laptop';
@@ -387,7 +420,8 @@ export function planScript(lines){
     const id=resolve(t,mem);
     const previous=mem.cargo?.id===id?mem.cargo:null;
     const owner=partner.test(t)?'guest':/^(?:you|i|we|one)\b/.test(t)?'host':previous?.owner||'host';
-    const gesture=gestureRules.find(([re])=>re.test(t))?.[1];
+    const repeat=/\b(repeat\w*|say\w*|pronounce\w*)\b.*\b(name|word|phrase|answer|line)\b/.test(t);
+    const gesture=repeat?'explain':gestureRules.find(([re])=>re.test(t))?.[1];
     const mood=/\b(lost|wrong|worr\w*|crush\w*|missing|difficult|lose)\b/.test(t)?'worried':
       /\b(smile\w*|happy|enjoy\w*|finish\w*|thank\w*)\b/.test(t)?'happy':
       /\?|\b(why|think\w*|recall|wonder\w*)\b/.test(t)?'thinking':'neutral';
@@ -400,6 +434,10 @@ export function planScript(lines){
     if(mem.duo&&!handles&&(speaking||!['book','laptop','coins'].includes(id))){
       ch.actions=[{at:0,action:'idle'}];
       conversation(s,ch,t,mem,gesture);
+      if(repeat&&/\bname\b/.test(t)&&!mem.door){
+        s.diagram={type:'name-link',name:'Name',feature:'bun',x:540,y:538,scale:.90};
+        review(s,'Check the name association against the person speaking.');
+      }
       if(id&&id!=='phone'&&!mem.door&&(!speaking||id==='lightbulb' || id==='heart')){
         stage(s,id,540,820,1.05);
         review(s,'Check which person should interact with the prop.');
@@ -407,7 +445,7 @@ export function planScript(lines){
     }else if(id==='book')pages(s,ch,t,mem);
     else if(id==='phone')screen(s,ch,t,mem);
     else if(id)object(s,ch,t,id,gesture,mem);
-    else if(!illustrate(s,ch,t)){
+    else if(!illustrate(s,ch,t,mem)){
       const human=/\b(we|you|i|they|he|she|person|man|woman|child|girl|boy|someone|worker|runner|student)\b/.test(t);
       const direct=/^(walk|run|wave|dance|stop|clap|bow|smile|pause|point)\b/.test(t);
       const act=!stop.test(t)&&(human||direct)?gesture:null;
@@ -445,23 +483,38 @@ export function planScript(lines){
       for(const c of s.characters)mem[c.id==='guest'?'right':'left']=c.xTo??c.x;
       if(!handles)review(s,'Check which person handles this object.');
     }
-    if(s.props.some(p=>p.id==='laptop'))mem.task='laptop';
-    else if(id&&id!=='phone')mem.task=id;
+    if(s.props.some(p=>p.id==='laptop')){
+      if(!mem.duo&&mem.deskPhone&&mem.task==='laptop'&&!s.props.some(p=>p.id==='phone')){
+        stage(s,'phone',790,1210,.72,{state:mem.phone});
+        stage(s,'side-table',790,1399,1.3);
+      }
+      mem.deskPhone=s.props.some(p=>p.id==='phone');
+      mem.task='laptop';
+    }else{
+      mem.deskPhone=false;
+      if(id&&id!=='phone')mem.task=id;
+    }
     if(portable.includes(id)&&s.characters.length===1&&previous&&!previous.placed){
       ch.x=previous.x;
       if(ch.xTo===ch.x)delete ch.xTo;
     }
     // A stationary object should not disappear on a reaction shot.
-    if(mem.cargo?.placed&&!id&&!s.diagram&&!s.props.length&&
+    if(mem.cargo?.landing&&mem.cargo.placed&&!id&&!s.diagram&&!s.props.length&&
        !s.characters.some(c=>c.xTo||Math.abs(c.x-mem.cargo.landing.x)<155)){
       const {landing,table}=mem.cargo;
       s.props.push({...landing,appearAt:0},{...table});
     }
     const carrying=ch.holds?.find(h=>portable.includes(h.id));
-    if(carrying){
+    if(carrying&&(!carrying.until||s.props.some(p=>p.id===carrying.id))){
       mem.cargo={id:carrying.id,owner:ch.id,placed:!!carrying.until,x:ch.xTo??ch.x,
         landing:s.props.find(p=>p.id===carrying.id),table:s.props.find(p=>p.id==='side-table')};
     }else if(!mem.cargo?.placed||id&&!previous)mem.cargo=null;
+    // Kitchen scenery contains an extra cup. Isolate scenes that need
+    // the audience to track a specific mug across hand and table.
+    if(room==='kitchen'&&(id==='coffee'||s.props.some(p=>p.id==='coffee')))s.background='plain';
+    const deformation=s.diagram?.change;
+    mem.shape=['compress','compressed'].includes(deformation)?'compressed':
+      ['release','rest'].includes(deformation)?'rest':null;
     mem.item=id;
     return s;
   });
