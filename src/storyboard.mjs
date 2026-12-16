@@ -55,6 +55,7 @@ export const PROP_STATES = {
 };
 // Props held with both hands when grip is omitted (renderer mirrors this).
 export const TWO_HAND_PROPS = ['box', 'book', 'open-book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery'];
+export const DEFAULT_RELEASE_DUR = 0.12;
 export const HOLD_GRIPS = ['both', 'handR', 'handL'];
 const X_KEYWORDS = { left: 300, center: 540, right: 780 };
 
@@ -340,10 +341,10 @@ export function validateStoryboard(sb, catalogs) {
             else if (untilF >= 1)
               err(`${what} release until=${untilF} leaves no time to see the set-down result — use until < 1`);
           }
-          const rd = fracField(`${what} releaseDur`, h.releaseDur);
+          const rd = fracField(what + ' releaseDur', h.releaseDur) ?? DEFAULT_RELEASE_DUR;
           if (rd !== null && (rd <= 0 || rd > 0.5))
             err(`${what} releaseDur=${rd} outside (0, 0.5]`);
-          if (rd !== null && untilF !== null && rd > untilF - atF)
+          if (rd !== null && untilF !== null && rd > untilF - atF + 1e-10)
             err(`${what} releaseDur=${rd} longer than the hold interval ${atF}..${untilF}`);
         } else if (h.releaseDur !== undefined && h.releaseDur !== null) {
           err(`${what} releaseDur without release has no effect — add release {x, y} or remove releaseDur`);

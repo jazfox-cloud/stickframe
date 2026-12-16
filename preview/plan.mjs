@@ -1,7 +1,7 @@
 // Local director. Keep the original words as the only source of narration.
 // First resolve the setting and cast; then stage the action with the previous
 // shot's object state. A missing visual is a review item, never a random icon.
-import {check} from './director.mjs';
+import {check,tableTarget} from './director.mjs';
 
 const rooms=[
   [/\b(office|inbox|emails?|colleagues?|coworkers?)\b/,'office'],
@@ -85,9 +85,9 @@ function seated(s,ch,action){
   s.camera={from:{x:495,y:1160,zoom:1.26},to:{x:485,y:1175,zoom:1.36}};
 }
 function tabletop(s,id,state){
-  const obj=stage(s,id,655,1220,id==='phone' ? .8 : .86,state?{state}:{});
-  stage(s,'side-table',655,1399,1.3);
-  return obj;
+  const table=stage(s,'side-table',655,1399,1.3);
+  const {x,y,scale}=tableTarget(table,id,id==='phone' ? .8:.86);
+  return stage(s,id,x,y,scale,state?{state}:{});
 }
 function illuminate(s,p){
   Object.assign(p,{state:'off',stateTo:'lit',stateAt:.38});
@@ -123,7 +123,8 @@ function pages(s,ch,t,mem){
 function release(s,ch,id,t,mem){
   const phone=id==='phone',powerOff=/\b(off|dark)\b/.test(t);
   ch.actions=[{action:phone?'phone':'carry',at:0}];
-  const h=hold(ch,id,phone?'handR':'both',phone ? .78 : .83,{until:.62});
+  const single=phone||['coffee','key','umbrella'].includes(id);
+  const h=hold(ch,id,single?'handR':'both',phone ? .78 : .85,{until:.62});
   if(phone){
     mem.phoneHeld=false;
     h.state=mem.phone==='away'?'off':mem.phone||'lit';
@@ -138,12 +139,33 @@ function release(s,ch,id,t,mem){
     review(s,'The prop is lowered. The container is not visible.');
     return;
   }
-  const p=tabletop(s,id,h.stateTo||h.state);
-  p.appearAt=h.until;
-  ch.reach=[{limb:'handR',x:620,y:1220,at:.32,until:.74}];
-  then(ch,'idle',.66);feel(ch,'happy',.77);sound(s,'click',h.until);
-  if(/\boutside\b/.test(t))review(s,'Check the destination. This shot shows a table, not an exit.');
-  label(s,'Put it down');
+  const outside=/\boutside\b/.test(t)&&!mem.duo;
+  if(outside){
+    // Pull back before the object crosses the doorway. Leave a clear beat
+    // beyond the frame of the door, with no overlapping table.
+    // Use an uncluttered insert. A room's decorative plant occupies
+    // the same area as the prop and is not part of the layout geometry.
+    s.background='plain';
+    if(mem.book&&id!=='book'){
+      stage(s,'chair',212,1363,1.5);
+      if(!mem.closed)stage(s,'open-book',259,1346,.8,{state:'reading'});
+    }
+    stage(s,'door',722,1290,2.35);
+    s.camera={from:{x:493,y:1100,zoom:1.12},to:{x:560,y:1090,zoom:.91}};
+    ch.actions=[{action:'walk',at:0}];move(ch,566,.48);
+    h.release={x:965,y:phone?1437:1447,scale:.88,surface:'outside-door'};
+    h.until=.72;
+    label(s,'Outside');
+  }else{
+    const table=stage(s,'side-table',mem.duo?593:655,1399,1.3);
+    h.release=tableTarget(table,id,phone ? .8 : .86);
+    label(s,'Put it down');
+    if(/\boutside\b/.test(t))review(s,'Two people shown. Check the destination by the door.');
+  }
+  if(phone)h.release.state=h.stateTo??h.state;
+  h.releaseDur=.20;
+  ch.reach=[{limb:'handR',x:h.release.x-25,y:h.release.y-24,at:h.until-.29,until:h.until+.08}];
+  then(ch,'idle',h.until+.04);feel(ch,'happy',.82);sound(s,'click',h.until);
 }
 function screen(s,ch,t,mem){
   const avoid=stop.test(t)||/\b(only after|before (checking|reading|opening)|stays?|remains?|on the (table|shelf|desk))\b/.test(t);
@@ -284,7 +306,8 @@ function object(s,ch,t,id,gesture,mem){
   const prior=mem.cargo?.id===id?mem.cargo:null;
   const continued=prior&&(!stop.test(t)&&/\b(it|them|keep|remain\w*|still|pause\w*|wait\w*|stop\w*|hold\w*)\b/.test(t));
   if(continued&&prior.placed&&!motion.test(t)&&!put.test(t)){
-    tabletop(s,id);ch.actions=[{at:0,action:'idle'}];return;
+    ch.actions=[{at:0,action:'idle'}];
+    return prior;
   }
   if(put.test(t)&&portable.includes(id)&&!stop.test(t))return release(s,ch,id,t,mem);
   if(id==='coins'){
@@ -428,6 +451,7 @@ export function planScript(lines){
     const ch=actor('host',310,1,id?'point':gesture||'think',mood);
     const s={narration,background:room,transition:i===4?'fade':'cut',props:[],characters:[ch],
       camera:{from:{x:510,y:1050,zoom:1.06},to:{x:510,y:1090,zoom:1.16}}};
+    let resting;
     const speaking=['explain','wave','clap','bow','handshake','celebrate'].includes(gesture);
     const handles=portable.includes(id)&&(motion.test(t)||put.test(t)||previous&&!speaking)||
       id==='phone'&&(put.test(t)||motion.test(t)||/\b(check\w*|off|read\w*)\b/.test(t));
@@ -444,7 +468,7 @@ export function planScript(lines){
       }
     }else if(id==='book')pages(s,ch,t,mem);
     else if(id==='phone')screen(s,ch,t,mem);
-    else if(id)object(s,ch,t,id,gesture,mem);
+    else if(id)resting=object(s,ch,t,id,gesture,mem);
     else if(!illustrate(s,ch,t,mem)){
       const human=/\b(we|you|i|they|he|she|person|man|woman|child|girl|boy|someone|worker|runner|student)\b/.test(t);
       const direct=/^(walk|run|wave|dance|stop|clap|bow|smile|pause|point)\b/.test(t);
@@ -464,7 +488,7 @@ export function planScript(lines){
       const right=owner==='guest';
       // Build a left-facing insert by reflecting the whole composition,
       // including reach targets. Keep the active actor first for the editor.
-      ch.x=previous&&!previous.placed?(right?1080-mem.right:mem.left):245;
+      ch.x=previous&&(!previous.placed||resting)?(right?1080-mem.right:mem.left):245;
       if(ch.xTo)ch.xTo=355;
       const reply=/\b(other|guest|partner|friend)\b/.test(t)&&['wave','point','explain','bow'].includes(gesture);
       s.characters.push(actor('guest',875,-1,reply?gesture:'idle','thinking'));
@@ -477,6 +501,7 @@ export function planScript(lines){
         ch.id='guest';s.characters[1].id='host';
         for(const c of s.characters){c.x=1080-c.x;c.facing*=-1;if(c.xTo)c.xTo=1080-c.xTo;}
         for(const item of s.props)item.x=1080-item.x;
+        for(const h of ch.holds??[])if(h.release)h.release.x=1080-h.release.x;
         for(const r of ch.reach||[])r.x=1080-r.x;
         for(const g of ch.gaze||[])g.x*=-1;
       }
@@ -498,16 +523,23 @@ export function planScript(lines){
       ch.x=previous.x;
       if(ch.xTo===ch.x)delete ch.xTo;
     }
+    // Recorded landings are already in world coordinates. Add them after
+    // actor placement so a right-side pickup is only reflected once.
+    if(resting){
+      s.props.push({...resting.landing});
+      if(resting.table)s.props.push({...resting.table});
+    }
     // A stationary object should not disappear on a reaction shot.
     if(mem.cargo?.landing&&mem.cargo.placed&&!id&&!s.diagram&&!s.props.length&&
        !s.characters.some(c=>c.xTo||Math.abs(c.x-mem.cargo.landing.x)<155)){
       const {landing,table}=mem.cargo;
-      s.props.push({...landing,appearAt:0},{...table});
+      s.props.push({...landing,appearAt:0});
+      if(table)s.props.push({...table});
     }
     const carrying=ch.holds?.find(h=>portable.includes(h.id));
-    if(carrying&&(!carrying.until||s.props.some(p=>p.id===carrying.id))){
+    if(carrying&&(!carrying.until||carrying.release)){
       mem.cargo={id:carrying.id,owner:ch.id,placed:!!carrying.until,x:ch.xTo??ch.x,
-        landing:s.props.find(p=>p.id===carrying.id),table:s.props.find(p=>p.id==='side-table')};
+        landing:carrying.release?{id:carrying.id,x:carrying.release.x,y:carrying.release.y,scale:carrying.release.scale,flip:ch.facing<0}:null,table:s.props.find(p=>p.id==='side-table')};
     }else if(!mem.cargo?.placed||id&&!previous)mem.cargo=null;
     // Kitchen scenery contains an extra cup. Isolate scenes that need
     // the audience to track a specific mug across hand and table.

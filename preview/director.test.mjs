@@ -18,8 +18,11 @@ test('authored shots expose both layers, handoff edits preserve the set and othe
   const held=s.characters[0].holds[0];
   assert.equal(held.until,.73);
   assert.equal(held.stateAt,.51);
-  assert.equal(s.props.find(p=>p.id==='phone').appearAt,held.until);
-  assert.equal(s.props.find(p=>p.id==='phone').state,'off');
+  assert.deepEqual(held.release,original.scenes[3].characters[0].holds[0].release);
+  assert.equal(held.scale,.66);
+  assert.equal(held.releaseDur,.18);
+  assert.ok(!s.props.some(p=>p.id==='phone'));
+  assert.ok(!s.sfx.some(f=>f.at===.68));
   assert.deepEqual(s.characters[0].actions,original.scenes[3].characters[0].actions);
   check(raw);
   assert.throws(()=>setProp(structuredClone(s),0,{...v,stateAt:98}));

@@ -1,11 +1,16 @@
-import { validateStoryboard, normalizeStoryboard } from '../src/storyboard.mjs';
+import { validateStoryboard, normalizeStoryboard, PROP_STATES, TWO_HAND_PROPS } from '../src/storyboard.mjs';
 import { qaStoryboard } from '../src/qa.mjs';
 
 export const seated=['sit-read','sit-phone','sit-alert','scan'];
-export const states={phone:['off','lit','message'],'open-book':['reading','lost','page-turn','done']};
+export const states=PROP_STATES;
 const furniture=['door','chair','side-table'];
 const host=s=>s.characters?.[0];
-const landing=(s,h)=>s.props?.find(p=>p.id===h.id && h.until!=null && p.appearAt===h.until);
+// Read the original two-layer handoff, but write only the continuous format.
+const landing=(s,h)=>h.release??s.props?.find(p=>(p.instance??p.id)===(h.instance??h.id)&&p.id===h.id&&h.until!=null&&p.appearAt===h.until);
+export function tableTarget(table,id,scale){
+  const bottom=({phone:92,coffee:82,box:82})[id]??86;
+  return {x:table.x,y:Math.round(table.y-78*(table.scale??1)-bottom*scale),scale,surface:'side-table'};
+}
 export function slots(s){
   const holds=host(s)?.holds||[];
   const placed=(s.props||[]).filter(p=>!furniture.includes(p.id)&&!holds.some(h=>landing(s,h)===p));
@@ -39,6 +44,8 @@ export function changePose(s,action){
 }
 export function setProp(s,index,v){
   const ch=host(s),old=slots(s)[index],target=old&&landing(s,old);
+  const oldIndex=ch?.holds?.indexOf(old)??-1;
+  const wasHeld=oldIndex>=0;
   const {prop:id,placement,state,stateTo}=v;
   const at=v.stateAt/100,release=v.release/100;
   const handoff=placement==='handoff',held=placement!=='stage';
@@ -46,33 +53,50 @@ export function setProp(s,index,v){
   if(old){
     s.props=(s.props||[]).filter(p=>p!==old&&p!==target);
     if(ch?.holds)ch.holds=ch.holds.filter(p=>p!==old);
-    if(old.id==='phone')s.sfx=(s.sfx||[]).filter(f=>!((f.type==='ding'&&f.at===old.stateAt)||(f.type==='click'&&f.at===old.until)));
+    if(s.sfx)s.sfx=s.sfx.filter(f=>!(
+      (old.id==='phone'&&old.stateAt!=null&&['ding','click'].includes(f.type)&&f.at===old.stateAt)||
+      (old.until!=null&&f.type==='click'&&f.at===old.until)));
   }
   if(!id)return;
-  if(slots(s).some(p=>p.id===id))throw Error('This prop is already in the scene. Select its slot to edit it.');
-  const info={id};
+  const same=old?.id===id;
+  if(slots(s).some(p=>p.id===id&&(!same||(p.instance??id)===(old.instance??id))))throw Error('This prop is already in the scene. Select its slot to edit it.');
+  const info={id,...(same&&old.instance?{instance:old.instance}:{})};
   if(states[id]){
     if(!states[id].includes(state)||stateTo&&!states[id].includes(stateTo))throw Error('Choose a supported state.');
     info.state=state;
     if(stateTo){
       if(!(at>0&&at<(handoff?release:1)))throw Error('Change the state before putting the prop down.');
       Object.assign(info,{stateTo,stateAt:at});
-      if(id==='phone'&&stateTo!=='off')(s.sfx??=[]).push({type:'ding',at});
+      if(id==='phone')(s.sfx??=[]).push({type:stateTo==='off'?'click':'ding',at});
     }
   }
+  let table=s.props?.find(p=>p.id==='side-table');
+  const x=ch?.facing===-1?370:710;
   if(held){
-    const grip=handoff?'handR':placement;
-    if(ch.holds?.some(h=>grip==='both'||h.grip==='both'||h.grip===grip))throw Error('This hand already holds a prop.');
-    (ch.holds??=[]).push({...info,at:0,grip,scale:id==='open-book'?1.05:.7,...(handoff?{until:release}:{})});
-    if(!handoff)return;
-    if(!(release>=.1&&release<=.9))throw Error('Put down the prop between ten and ninety percent.');
-    (s.sfx??=[]).push({type:'click',at:release});
+    const grip=handoff?(wasHeld&&old.grip|| (TWO_HAND_PROPS.includes(id)?'both':'handR')):placement;
+    const h={...info,at:wasHeld?old.at??0:0,grip,scale:same&&wasHeld?old.scale??.52:id==='open-book'?1.05:.7};
+    if(same&&wasHeld&&old.gripOffset)h.gripOffset=old.gripOffset;
+    if(handoff){
+      if(!(release>=.1&&release<=.9&&release>h.at))throw Error('Put down the prop after pickup, between ten and ninety percent.');
+      if(!target&&!table){
+        table={id:'side-table',x,y:1399,scale:1.3};
+        (s.props??=[]).push(table);
+      }
+      const point=target?{x:target.x,y:target.y,scale:target.scale??h.scale,surface:target.surface??'stage'}:
+        tableTarget(table,id,h.scale);
+      if(states[id])point.state=same&&old.release?.state&&old.release.state!==(old.stateTo??old.state)
+        ?old.release.state:info.stateTo??info.state;
+      h.release=point;
+      h.until=release;
+      h.releaseDur=Math.min(old?.releaseDur??.18,release-h.at);
+      (s.sfx??=[]).push({type:'click',at:release});
+    }
+    if(wasHeld)ch.holds.splice(oldIndex,0,h);
+    else (ch.holds??=[]).push(h);
+    return;
   }
-  const table=s.props?.find(p=>p.id==='side-table');
-  const x=ch?.facing===-1?320:710;
-  const pos=target||(!held&&old?.x!=null?old:null);
-  const stage=handoff?{id,state:info.stateTo||info.state,appearAt:release}:{...info,appearAt:0};
-  (s.props??=[]).push({...stage,x:pos?.x??(table?.x??x),y:pos?.y??(table?1224:1110),scale:pos?.scale??(table ? .78:1.15)});
+  const pos=target??(old?.x!=null?old:null);
+  (s.props??=[]).push({...info,appearAt:0,x:pos?.x??table?.x??x,y:pos?.y??(table?1224:1110),scale:pos?.scale??(table ? .78:1.15)});
 }
 export function autoLight(device){
   return device.hardwareConcurrency<=4 || device.deviceMemory<=4;

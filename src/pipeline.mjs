@@ -345,7 +345,7 @@ export async function autoGenerate({
       const measures = await canvasMeasures(getTheme(style));
       measureSource = measures.source;
       qa = await qaMod.qaStoryboard(normalizeStoryboard(storyboard), {
-        sceneDurs, applyFixes: true,
+        sceneDurs, sceneCues: stats?.sceneCues, fps: stats?.fps, applyFixes: true,
         measure: measures.measure, captionMeasure: measures.captionMeasure,
       });
       log(`[qa] pass=${qa.pass}${qa.summary ? ` — ${qa.summary}` : ''}`);

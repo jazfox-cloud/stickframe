@@ -114,6 +114,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     }
   };
 
+  let sceneStart = 0;
   let prevEndPoses = {};
   sbNormalized.scenes.forEach((scene, sceneIdx) => {
     const prep = prepareScene(scene, sceneDurs[sceneIdx] ?? 4.6, prevEndPoses);
@@ -121,7 +122,12 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     const primaryId = scene.camera?.follow ?? prep.chars[0]?.id ?? null;
     const dur = sceneDurs[sceneIdx] ?? 4.6;
     const fps = opts.fps ?? 30;
-    const frameFrac = 1 / Math.max(1, fps * dur);
+    // Export samples one global frame grid. A scene rarely starts exactly
+    // on that grid. Check the actual frame on each side of the boundary.
+    const startFrame = sceneStart * fps;
+    sceneStart += dur;
+    const nextFrame = frac => Math.ceil(startFrame + frac * dur * fps - 1e-9);
+    const localFrac = frame => (frame - startFrame + 1e-9) / (fps * dur);
     // Hold event frames: pickup, state switch, release start, let-go —
     // sampled one real frame before / at / after each event so a prop
     // that flashes, duplicates or teleports at the handoff is caught.
@@ -134,9 +140,14 @@ export function qaStoryboard(sbNormalized, opts = {}) {
           events.push(h.until);
           if (h.release) events.push(h.until - (h.releaseDur ?? DEFAULT_RELEASE_DUR));
         }
-        for (const e of events)
-          for (const d of [-frameFrac, 0, frameFrac])
-            eventFracs.push(Math.round(Math.min(0.999, Math.max(0, e + d)) * 10000) / 10000);
+        for (const e of events) {
+          eventFracs.push(e);
+          const first = nextFrame(e);
+          for (const index of [first - 1, first, first + 1]) {
+            const f = localFrac(index);
+            if (f >= 0 && f < 1) eventFracs.push(f);
+          }
+        }
       }
     }
     const sampleFracs = [...new Set([...baseFracs, ...keyFracsFor(scene), ...eventFracs])]
@@ -151,7 +162,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     // held-prop caption occlusion instances, judged by total occluded
     // time after sampling (brief pass-behind is normal staging)
     const heldCaptionHits = new Map();
-    for (const cue of buildCues(scene.narration ?? '', sceneDurs[sceneIdx] ?? 4.6)) {
+    for (const cue of opts.sceneCues?.[sceneIdx] ?? buildCues(scene.narration ?? '', dur)) {
       const cap = captionLayout(cue, captionMeasure);
       captionBackdrops.push(cap.backdrop);
       captionCues.push({ backdrop: cap.backdrop, start: cue.start, end: cue.end, text: cue.text });
@@ -421,35 +432,59 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     // with the first released frame (until): same identity, nearby
     // position, similar size. A scene prop with the same identity
     // visible across the let-go duplicates the released prop.
-    for (const ch of prep.chars) {
-      for (const h of holdEntriesOf(ch)) {
-        if (!h.release || h.until == null) continue;
-        const identity = h.identity;
-        const before = heldPropsAt(prep, ch, Math.max(0, h.until - frameFrac))
-          .find((hp) => hp.identity === identity);
-        const after = heldPropsAt(prep, ch, Math.min(0.999, h.until))
-          .find((hp) => hp.identity === identity);
-        if (!before || !after || after.phase !== 'released') {
-          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}`, 1000,
-            `scene ${sceneIdx} character "${ch.id}" prop "${identity}" disappears at let-go frac ${h.until} (before: ${before?.phase ?? 'absent'}, after: ${after?.phase ?? 'absent'})`);
-          continue;
+    const items = prep.chars.flatMap(ch => holdEntriesOf(ch).map(h => ({ch,h})));
+    for (const {ch,h} of items) {
+      if (!h.release || h.until == null) continue;
+      const identity = h.identity;
+      const subject = ch.id + ':' + identity;
+      const first = nextFrame(h.until);
+      const previousFrac = localFrac(first - 1), landedFrac = localFrac(first);
+      const before = previousFrac >= 0 && heldPropsAt(prep, ch, previousFrac)
+        .find(hp => hp.identity === identity);
+      const after = landedFrac < 1 && heldPropsAt(prep, ch, landedFrac)
+        .find(hp => hp.identity === identity);
+      // release persists to the end of a scene. A subsequent hold
+      // does not remove that drawing, even when both intervals are disjoint.
+      if (items.some(other => other.h !== h && other.h.identity === identity &&
+          (other.h.release || (other.h.until ?? 1) > (h.at ?? 0)))) {
+        fail('handoff-continuity', sceneIdx, h.until, subject + ':duplicate', 900,
+          'A released item remains visible and cannot also be held. Use different instance IDs for distinct items.');
+      }
+      const ratio = (h.release.scale ?? h.scale ?? .52) / (h.scale ?? .52);
+      if (ratio < .55 || ratio > 1.8) {
+        fail('handoff-continuity', sceneIdx, h.until, subject + ':blend', Math.abs(Math.log(ratio))*1000,
+          'Size changes by ' + ratio.toFixed(2) + 'x over the full handoff. Keep the release scale within 0.55–1.8x of the hold scale.');
+      }
+      if (!before || !after || after.phase !== 'released') {
+        fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}`, 1000,
+          `scene ${sceneIdx} character "${ch.id}" prop "${identity}" disappears at let-go frac ${h.until} (before: ${before?.phase ?? 'absent'}, after: ${after?.phase ?? 'absent'})`);
+        continue;
+      }
+      // A very short blend can teleport *before* the final frame.
+      // Compare every consecutive pair from the last held frame onwards.
+      const start = nextFrame(h.until - (h.releaseDur ?? DEFAULT_RELEASE_DUR));
+      let prev;
+      for (let k = start - 1; k <= first; k++) {
+        const frac = localFrac(k);
+        if (frac < (h.at ?? 0)) continue;
+        const current = heldPropsAt(prep, ch, frac).find(hp => hp.identity === identity);
+        if (prev && current) {
+          const dist = Math.hypot(current.x - prev.x, current.y - prev.y);
+          if (dist > 140) fail('handoff-continuity', sceneIdx, frac, subject, dist,
+            'Prop ' + subject + ' teleports ' + fmt(dist) + 'px in one frame during release. Bring the hand closer or lengthen releaseDur.');
         }
-        const dist = Math.hypot(after.x - before.x, after.y - before.y);
-        if (dist > 140) {
-          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}`, dist,
-            `scene ${sceneIdx} character "${ch.id}" prop "${identity}" teleports ${fmt(dist)}px at let-go frac ${h.until}: hand carried it to (${fmt(before.x)},${fmt(before.y)}) but it rests at (${fmt(after.x)},${fmt(after.y)}) — release point must be where the hand actually goes`);
-        }
-        const sizeRatio = after.scale / Math.max(0.01, before.scale);
-        if (sizeRatio < 0.55 || sizeRatio > 1.8) {
-          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:size`, Math.abs(Math.log(sizeRatio)) * 1000,
-            `scene ${sceneIdx} prop "${identity}" changes size ${sizeRatio.toFixed(2)}x at let-go (held scale ${before.scale.toFixed(2)} -> released ${after.scale.toFixed(2)}) — identity must stay traceable`);
-        }
-        for (const p of scene.props ?? []) {
-          const pIdentity = p.instance ?? p.id;
-          if (pIdentity !== identity) continue;
-          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:duplicate`, 900,
-            `scene ${sceneIdx} prop "${identity}" is both released by "${ch.id}" at frac ${h.until} and staged as a scene prop (appearAt ${p.appearAt ?? 0}) — one item must exist once; drop the scene prop, the release draws it`);
-        }
+        prev = current;
+      }
+      const sizeRatio = after.scale / Math.max(0.01, before.scale);
+      if (sizeRatio < 0.55 || sizeRatio > 1.8) {
+        fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:size`, Math.abs(Math.log(sizeRatio)) * 1000,
+          `scene ${sceneIdx} prop "${identity}" changes size ${sizeRatio.toFixed(2)}x at let-go (held scale ${before.scale.toFixed(2)} -> released ${after.scale.toFixed(2)}) — identity must stay traceable`);
+      }
+      for (const p of scene.props ?? []) {
+        const pIdentity = p.instance ?? p.id;
+        if (pIdentity !== identity) continue;
+        fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:duplicate`, 900,
+          `scene ${sceneIdx} prop "${identity}" is both released by "${ch.id}" at frac ${h.until} and staged as a scene prop (appearAt ${p.appearAt ?? 0}) — one item must exist once; drop the scene prop, the release draws it`);
       }
     }
   });

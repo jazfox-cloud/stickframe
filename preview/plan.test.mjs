@@ -38,7 +38,9 @@ test('phone put-down preserves state and has one timed landing',()=>{
   const h=put.characters[0].holds.find(p=>p.id==='phone');
   assert.equal(h.stateTo,'off');
   assert.ok(h.stateAt<h.until);
-  assert.equal(put.props.find(p=>p.id==='phone').appearAt,h.until);
+  assert.equal(h.release.state,'off');
+  assert.equal(h.release.surface,'side-table');
+  assert.ok(!put.props.some(p=>p.id==='phone'));
   assert.equal(end.props.find(p=>p.id==='phone').state,'off');
 });
 test('a pair stays distinct and takes turns, passing geometry QA',()=>{

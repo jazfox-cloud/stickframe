@@ -886,7 +886,8 @@ async function initStudio(){
       probe.font=size+'px '+font;
       return probe.measureText(text).width;
     };
-    check(rawBoard,sb,{sceneDurs:timeline.scenes.map(s=>s.sceneDur),
+    check(rawBoard,sb,{fps:$('quality').value==='lite'?24:FPS,
+      sceneDurs:timeline.scenes.map(s=>s.sceneDur),sceneCues:timeline.scenes.map(s=>s.cues),
       measure:measure(theme.fontDisplay),captionMeasure:measure(theme.fontSub)});
     await exportMp4();
   });

@@ -6,7 +6,7 @@ import { drawCharacter, evalActionTrack, endPose, easeOutBack, FACE_PARAMS, blen
 import { drawBackground, drawProp, drawDiagram } from './library.mjs';
 import { cueAt } from './subtitles.mjs';
 import { cameraAt, computeLayout, charXAt } from './layout.mjs';
-import { TWO_HAND_PROPS } from './storyboard.mjs';
+import { DEFAULT_RELEASE_DUR, TWO_HAND_PROPS } from './storyboard.mjs';
 export const TRANSITION_SEC = 0.45;
 
 // Precompute per-scene data the renderer needs repeatedly:
@@ -158,7 +158,7 @@ export function holdEntriesOf(ch) {
   ].map((h) => ({ ...h, identity: h.instance ?? h.id }));
 }
 
-export const DEFAULT_RELEASE_DUR = 0.12;
+export { DEFAULT_RELEASE_DUR };
 
 // Held / releasing / released prop placements at a scene fraction, in
 // world (design) coordinates — the single geometry source shared by

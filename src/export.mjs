@@ -246,7 +246,7 @@ export async function generateVideo({ storyboard, style = 'color', outPath, fps 
   const stats = {
     outPath, style, title: sb.title,
     scenes: sb.scenes.length,
-    sceneDurations: sceneDurs.map((d) => +d.toFixed(2)),
+    sceneDurations: sceneDurs, sceneCues: preps.map(p => p.cues),
     totalDurationSec: +totalDur.toFixed(2),
     frames: totalFrames, fps,
     tts: { engine: ttsInfo.engine, voice: ttsInfo.voice, ms: ttsMs, cachedScenes: ttsCachedScenes },

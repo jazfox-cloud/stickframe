@@ -34,7 +34,7 @@ test('focus stays on the task when a device is ignored',()=>{
 });
 test('placing a lit phone does not claim a power change',()=>{
   const [,a,b]=scenes('You read the latest message.','Put your phone on the desk.','The phone stays on the desk.');
-  assert.equal(a.props.find(p=>p.id==='phone').state,'message');
+  assert.equal(a.characters[0].holds[0].release.state,'message');
   assert.equal(b.props.find(p=>p.id==='phone').state,'message');
 });
 test('a pronoun following an interruption can refer back to the reading task',()=>{
