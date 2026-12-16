@@ -25,7 +25,7 @@ const itemRules=[
   [/\b(umbrella|rain(?:y|ing)?|downpour)\b/,'umbrella','Rain'],
   [/\b(batter(?:y|ies)|charg(?:e|ing|er))\b/,'battery','Power'],
   [/\b(coffee|mug|cup|tea|cocoa)\b/,'coffee','Break'],
-  [/\b(plant|plants|houseplant|tree|seedling|garden|flower|pot|leaves|leaf|roots?|sprout|soil|seed)\b/,'plant','Growth'],
+  [/\b(plant|plants|houseplant|seedling|garden|flower|pot|leaves|leaf|roots?|sprout|soil|seed)\b/,'plant','Growth'],
   [/\b(schedule|calendar|appoint(?:ment|ments)|plan(?:ning)?|dates?|tomorrow|week)\b/,'calendar','Planning'],
   [/\b(idea|solution|inspiration)\b/,'lightbulb','Idea'],
   [/\b(brain|attention|memory|remember|focus)\b/,'brain','Attention'],
@@ -123,6 +123,7 @@ function release(s,ch,id,t,mem){
   ch.actions=[{action:phone?'phone':'carry',at:0}];
   const h=hold(ch,id,phone?'handR':'both',phone ? .78 : .83,{until:.62});
   if(phone){
+    mem.phoneHeld=false;
     h.state=dark?'off':'lit';
     if(!dark)Object.assign(h,{stateAt:.39,stateTo:'off'});
     mem.phone=/\b(away|outside)\b/.test(t)?'away':'off';
@@ -139,7 +140,23 @@ function screen(s,ch,t,mem){
   const off=/\b(silen\w*|mut\w*|off|dark|quiet)\b/.test(t);
   const buzz=/\b(buzz\w*|ring\w*|light\w* up|flash\w*|vibrat\w*|ping\w*|arrives?|interrupt\w*|notification\w*)\b/.test(t);
   if(put.test(t)&&!stop.test(t))return release(s,ch,'phone',t,mem);
-  if(avoid||buzz||off){
+  // A power change is independent of ownership. Keep the phone in
+  // the same hand until a placement verb or location supplies a target.
+  if(off&&mem.phoneHeld&&!avoid){
+    seated(s,ch,'sit-phone');
+    const state=mem.phone||'lit';
+    const h=hold(ch,'phone','handR',.77,{state});
+    if(state!=='off'){
+      Object.assign(h,{stateTo:'off',stateAt:.44});
+      sound(s,'click',.44);
+    }
+    ch.reach=[{limb:'handR',x:630,y:1215,at:0,until:1}];
+    mem.phone='off';
+    label(s,'Screen off');
+    return;
+  }
+  if(avoid||buzz||off||/\b(rests?|sits?|lies?) on\b/.test(t)){
+    mem.phoneHeld=false;
     const reading=book.test(t)||mem.book&&!mem.closed&&/\b(read\w*|page|message)\b/.test(t);
     if(reading){
       seated(s,ch,'sit-read');
@@ -166,6 +183,7 @@ function screen(s,ch,t,mem){
   hold(ch,'phone','handR',.77,{state:'lit',...(message?{stateTo:'message',stateAt:.26}:{})});
   ch.reach=[{limb:'handR',x:630,y:1215,at:0,until:1}];
   if(mem.book&&!mem.closed)stage(s,'open-book',432,1372,.96,{state:'reading'});
+  mem.phoneHeld=true;
   mem.phone=message?'message':'lit';
   if(/\b(lose|lost|breaks|distract\w*)\b/.test(t))feel(ch,'worried');
   label(s,message?'Message':'Phone');
@@ -178,7 +196,7 @@ function conversation(s,ch,t,mem,gesture){
   s.camera={from:{x:540,y:1040,zoom:1.03},to:{x:540,y:1070,zoom:1.06}};
   if(mem.door)stage(s,'door',540,1260,2.68);
   const both=/\b(both|they|each other|together|two)\b/.test(t);
-  const other=/\b(the other|partner|friend|colleague|neighbor|teammate|classmate)\b/.test(t);
+  const other=/^(?:(?:my|your|a|an|the) )?(?:other|partner|friend|colleague|neighbor|teammate|classmate|coworker|he|she)\b/.test(t);
   const speaking=other?guest:ch,listener=other?ch:guest;
   if(stop.test(t.split(/\b(?:wave|shake|dance|walk|run|listen)\w*\b/)[0])){
     review(s,'Check the action the pair should avoid.');
@@ -276,6 +294,7 @@ function object(s,ch,t,id,gesture,mem){
 }
 
 function resolve(t,mem){
+  if(mem.item&&/\b(it|them)\b/.test(t)&&(put.test(t)||/\b(keep|turn|switch) (it|them) (off|on)\b/.test(t)))return mem.item;
   if(/\b(emails?|inbox)\b/.test(t)&&!/\b(phone|notifications?)\b/.test(t)&&!/\b(schedule|time)\b/.test(t))return 'laptop';
   if(device.test(t))return 'phone';
   if(/\b(read|readers?|page|pages?|novels?|book|textbook|chapter|chapters?)\b/.test(t))return 'book';
@@ -310,10 +329,11 @@ export function planScript(lines){
     const ch=actor('host',310,1,id?'point':gesture||'think',mood);
     const s={narration,background:room,transition:i===4?'fade':'cut',props:[],characters:[ch],
       camera:{from:{x:510,y:1050,zoom:1.06},to:{x:510,y:1090,zoom:1.16}}};
-    if(mem.duo&&!['book','box','laptop','coins'].includes(id)){
+    const speaking=['explain','wave','clap','bow','handshake','celebrate'].includes(gesture);
+    if(mem.duo&&(speaking||!['book','box','laptop','coins'].includes(id))){
       ch.actions=[{at:0,action:'idle'}];
       conversation(s,ch,t,mem,gesture);
-      if(id&&id!=='phone'&&!mem.door){
+      if(id&&id!=='phone'&&!mem.door&&(!speaking||id==='lightbulb' || id==='heart')){
         stage(s,id,540,820,1.05);
         review(s,'Check which person should interact with the prop.');
       }

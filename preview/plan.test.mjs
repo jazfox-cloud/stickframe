@@ -107,3 +107,27 @@ test('a pair can approach a shared entrance without collapsing into one position
     'They stop and shake hands.').scenes;
   assert.ok(s[1].characters[0].xTo+200<s[1].characters[1].xTo);
 });
+
+test('a device retains its owner until an explicit put-down',()=>{
+  const scenes=plan('Check your phone during the break.','Turn off the phone for now.',
+    'Keep it off a little longer.','Put it down by the cup.','The phone rests on the desk.').scenes;
+  for(const s of scenes.slice(0,3)){
+    assert.ok(s.characters[0].holds?.some(h=>h.id==='phone'));
+    assert.ok(!s.props.some(p=>p.id==='phone'));
+  }
+  assert.equal(scenes[1].characters[0].holds[0].stateTo,'off');
+  assert.equal(scenes[2].characters[0].holds[0].state,'off');
+  assert.ok(!scenes[4].characters[0].holds);
+});
+test('speaker selection follows the subject instead of the object of an instruction',()=>{
+  const [a,b,c]=plan('A coworker waves from the doorway.','She explains a difficult task.',
+    'You thank your colleague for helping.').scenes;
+  assert.equal(a.characters[1].actions[0].action,'wave');
+  assert.equal(b.characters[1].actions[0].action,'explain');
+  assert.equal(c.characters[0].actions[0].action,'bow');
+  assert.ok(b.props.some(p=>p.id==='door'));
+});
+test('a tall tree cannot be represented by a houseplant',()=>{
+  const [s]=plan('A tree casts a long shadow.').scenes;
+  assert.ok(!has(s,'plant')&&s._review);
+});
