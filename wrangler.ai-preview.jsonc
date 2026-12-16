@@ -1,0 +1,12 @@
+{
+  "name": "stickframe-ai-test-c6acac8",
+  "main": "preview/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./dist", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "PreviewQuota" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PreviewQuota"] }],
+  "vars": { "PROVIDER": "cloudflare", "MAX_CALLS": "0", "CF_MODEL": "@cf/google/gemma-4-26b-a4b-it" }
+}

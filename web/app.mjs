@@ -22,12 +22,30 @@ import { BACKGROUNDS, PROPS, DIAGRAMS } from '../src/library.mjs';
 import { W, H } from '../src/drawutil.mjs';
 
 const CATALOGS = { backgrounds: BACKGROUNDS, props: PROPS, diagrams: DIAGRAMS };
+const studio = !!document.getElementById('form');
 const FPS = 30;
 const SCENE_GAP = 0.32; // matches src/export.mjs
 const TAIL = 0.45;      // matches src/export.mjs
 const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------------ state
+let rawBoard, editingScene, editor, applied='', draftPending=false;
+const stats={exports:0,projects:0};
+const made=new Set();
+const lines=raw=>raw.scenes.map(s=>s.narration).join('\n');
+const seconds=start=>Math.round((performance.now()-start)/10)/100;
+function metrics(){
+  const labels={openTime:'Open',firstVoiceTime:'First voice',voiceTime:'Last voice',exportTime:'Last encode',
+    firstDownloadRequestTime:'First download request at',secondProjectTime:'Second project at',exports:'Exports',projects:'Distinct scripts'};
+  $('metrics').textContent=Object.entries(stats).map(([name,v])=>labels[name]+' '+v+(name.endsWith('Time')?'s':'')).join(' · ');
+}
+function pending(){
+  draftPending=$('script').value.trim()!==applied;
+  $('exportBtn').disabled=busy||draftPending||!timeline;
+  $('ttsBtn').disabled=busy||draftPending||!timeline||!$('voiceSel').value||timeline.scenes.every(s=>s.audio);
+  for(const edit of document.querySelectorAll('#sceneList button:last-child'))edit.disabled=draftPending;
+}
+
 let sb = null;              // normalized storyboard
 let timeline = null;        // {scenes:[{prep,cues,start,sceneDur,narrDur,src}], total, events}
 let timelineVersion = 0;
@@ -61,7 +79,11 @@ function reportCapabilities() {
 // and usually absent on a Mac, so register that family name against a bold
 // system sans — engine code then works unchanged.
 async function loadFonts() {
-  const faces = [
+  const faces = studio ? [
+    new FontFace('PatrickHand', 'url(/patrick-hand.woff2)'),
+    new FontFace('Caveat', 'url(/caveat.woff2)'),
+    new FontFace('NotoSansBold', 'url(/noto-sans.woff2)'),
+  ] : [
     new FontFace('PatrickHand', "url(../assets/fonts/PatrickHand-Regular.ttf)"),
     new FontFace('Caveat', "url(../assets/fonts/Caveat-Bold.ttf)"),
     new FontFace('NotoSansBold',
@@ -91,6 +113,7 @@ function setStoryboard(raw, sourceLabel) {
     return false;
   }
   errBox.hidden = true;
+  rawBoard = raw;
   sb = normalizeStoryboard(raw);
   $('sbStatus').textContent =
     `✓ ${sourceLabel}: “${sb.title}” — ${sb.scenes.length} scenes, valid.`;
@@ -157,6 +180,34 @@ function rebuildTimeline() {
   $('sceneList').innerHTML = scenes.map((s, i) =>
     `<li>${s.sceneDur.toFixed(1)}s <span class="src-${s.src}">` +
     `(${s.src === 'tts' ? 'TTS' : 'est.'})</span> ${escapeHtml(s.scene.narration)}</li>`).join('');
+  if(studio){
+    $('durSource').textContent = ttsCount === scenes.length ? 'Narrated · '+timeline.total.toFixed(1)+' seconds' : 'No full narration yet · estimated timing';
+    $('ttsBtn').disabled = busy || !$('voiceSel').value || ttsCount===scenes.length;
+    $('sceneList').replaceChildren(...scenes.map((s,i)=>{
+      const li=document.createElement('li'),button=document.createElement('button');
+      button.textContent='▶ '+(i+1);
+      button.setAttribute('aria-label','Play scene '+(i+1));
+      button.onclick=()=>{if(busy)return;
+        stopPlayback();startPlayback(s.start,s.start+s.sceneDur);
+        if(matchMedia('(max-width:800px)').matches)$('preview').scrollIntoView({block:'center'});};
+      const edit=document.createElement('button');
+      edit.textContent='Edit';
+      edit.setAttribute('aria-label','Edit scene '+(i+1));
+      edit.onclick=()=>{
+        if(busy)return;
+        stopPlayback();
+        editingScene=i;editor.openScene(rawBoard.scenes[i],i);
+        $('newLine').value=s.scene.narration;
+        $('editError').textContent='';
+        $('editDialog').showModal();
+      };
+      const desc=document.createElement('span'),head=document.createElement('small');
+      head.textContent=[s.scene.text?.content,s.scene.characters[0]?.actions[0]?.action,s.sceneDur.toFixed(1)+'s'].filter(Boolean).join(' · ');
+      desc.append(head,document.createTextNode(s.scene.narration));
+      li.append(button,desc,edit);
+      return li;
+    }));
+  }
   $('scrub').max = timeline.total.toFixed(2);
   $('scrub').disabled = false;
   $('playBtn').disabled = false;
@@ -212,6 +263,13 @@ function drawFrameInto(c, t) {
 function drawAt(t) {
   if (!timeline) return;
   drawFrameInto(ctx, t);
+  if(studio){
+    const current=$('sceneList').children[sceneAt(Math.min(t,timeline.total-1e-4))];
+    if(current&&current.getAttribute('aria-current')!=='true'){
+      $('sceneList').querySelector('[aria-current]')?.removeAttribute('aria-current');
+      current.setAttribute('aria-current','true');
+    }
+  }
   $('scrub').value = t.toFixed(2);
   $('timeLabel').textContent = `${t.toFixed(1)} / ${timeline.total.toFixed(1)}s`;
 }
@@ -252,7 +310,8 @@ function playSfx(ac, dest, type, when, vol) {
     osc.start(at); osc.stop(at + decay + 0.05);
     nodes.push(osc);
   };
-  if (type === 'pop') {
+  if(type==='click')tone(880,260,.12,.07);
+  else if (type === 'pop') {
     tone(520, 170, 0.16, 0.13);
   } else if (type === 'ding') {
     tone(1318, 1318, 0.07, 0.55);
@@ -284,11 +343,12 @@ function sfxEvents(scenes, total) {
   scenes.forEach((entry, i) => {
     const { scene, start, sceneDur } = entry;
     const at = (frac) => start + frac * sceneDur;
+    for(const fx of scene.sfx||[])events.push({t:at(fx.at),type:fx.type});
     if (i > 0 && scene.transition !== 'cut') events.push({ t: start, type: 'whoosh' });
     if (scene.diagram) events.push({ t: at(0.04), type: 'whoosh' });
     if (scene.text?.content) events.push({ t: at(scene.text.appearAt ?? 0.12), type: 'ding' });
     for (const p of scene.props) {
-      if ((p.appearAt ?? 0) >= 0.03) {
+      if ((p.appearAt ?? 0) >= 0.03 && !scene.sfx.some(f=>f.at===p.appearAt)) {
         events.push({ t: at(p.appearAt), type: p.id === 'checkmark' ? 'success' : 'pop' });
       }
     }
@@ -318,12 +378,12 @@ function stopScheduled() {
 }
 
 // Schedule voice buffers + SFX from `offset` seconds into the timeline.
-function scheduleAudio(offset) {
+function scheduleAudio(offset,end) {
   const ac = ensureAudio();
   stopScheduled();
   const t0 = ac.currentTime + 0.06;
   for (const entry of timeline.scenes) {
-    if (!entry.audio) continue;
+    if (!entry.audio || entry.start>=end) continue;
     const sceneEnd = entry.start + entry.narrDur;
     if (sceneEnd <= offset) continue;
     const buf = ac.createBuffer(1, entry.audio.samples.length, entry.audio.sampleRate);
@@ -341,26 +401,26 @@ function scheduleAudio(offset) {
   if ($('sfxToggle').checked) {
     const vol = Number($('sfxVol').value);
     for (const e of timeline.events) {
-      if (e.t < offset) continue;
+      if (e.t < offset||e.t>=end) continue;
       scheduled.push(...playSfx(ac, ac.destination, e.type, t0 + (e.t - offset), vol));
     }
   }
 }
 
-function startPlayback(from) {
+function startPlayback(from,end=timeline?.total) {
   if (!timeline) return;
   if (from >= timeline.total - 0.05) from = 0;
   playOffset = from;
   playStartedAt = performance.now();
   playing = true;
   $('playBtn').textContent = '⏸ Pause';
-  scheduleAudio(from);
+  scheduleAudio(from,end);
   cancelAnimationFrame(rafId);
   const tick = () => {
     if (!playing) return;
     playhead = playOffset + (performance.now() - playStartedAt) / 1000;
-    if (playhead >= timeline.total) {
-      playhead = timeline.total;
+    if (playhead >= end) {
+      playhead = Math.max(0,end-.001);
       drawAt(playhead);
       stopPlayback();
       return;
@@ -386,6 +446,7 @@ function stopPlayback() {
 // WASM uses q8. Model + voice files download from Hugging Face on first
 // use and are cached by the browser (Transformers.js cache).
 async function loadKokoro(onStatus) {
+  if(studio) return (await import('/speech.mjs')).browserVoice(onStatus);
   if (!kokoroPromise) {
     kokoroPromise = (async () => {
       const { KokoroTTS } = await import('kokoro-js');
@@ -399,7 +460,7 @@ async function loadKokoro(onStatus) {
       };
       const modelId = 'onnx-community/Kokoro-82M-v1.0-ONNX';
       let useWebGpu = false;
-      if (navigator.gpu) {
+      if (!studio && navigator.gpu) {
         try { useWebGpu = !!(await navigator.gpu.requestAdapter()); } catch { useWebGpu = false; }
       }
       if (useWebGpu) {
@@ -447,6 +508,9 @@ async function synthesizeAll() {
   const status = $('ttsStatus');
   btn.disabled = true;
   try {
+    const started=performance.now();
+    if(studio)$('skipVoice').hidden=false;
+    let created=0;
     const tts = await loadKokoro((m) => { status.textContent = m; });
     const voice = $('voiceSel').value;
     for (let i = 0; i < sb.scenes.length; i++) {
@@ -466,17 +530,31 @@ async function synthesizeAll() {
       const samples = new Float32Array(total);
       let off = 0;
       for (const p of parts) { samples.set(p, off); off += p.length; }
+      created++;
       ttsCache.set(key, { samples, sampleRate });
+      if(ttsCache.size>40)ttsCache.delete(ttsCache.keys().next().value);
       rebuildTimeline(); // durations firm up scene by scene
+    }
+    if(studio) {
+      stats.voiceTime=seconds(started);
+      stats.firstVoiceTime??=stats.voiceTime;
+      metrics();
+      status.textContent='Narration ready · '+created+' new, '+(sb.scenes.length-created)+' reused. Press Play to review.';
+      return true;
     }
     status.textContent = `✓ Voice ready (${voice}). Scene durations now use measured audio.`;
   } catch (e) {
     console.error(e);
+    if(studio&&e.message==='Voice stopped'){
+      $('voiceSel').value='';rebuildTimeline();status.textContent='Voice stopped. Export with sound effects or choose a voice to retry.';return false;
+    }
+    if(studio){status.dataset.failure=String(e.message||e).slice(0,200);status.textContent='Voice download or synthesis failed. Retry Add voice or select No voice to export with sound effects.';return false;}
     status.textContent = `✗ TTS failed: ${e.message ?? e}\n` +
       'Check network (first run downloads the model from Hugging Face) and ' +
       'try Chrome if this browser lacks WebGPU/WASM support. ' +
       'Preview/export still work with estimated timings and no voice.';
   } finally {
+    if(studio)$('skipVoice').hidden=true;
     btn.disabled = false;
   }
 }
@@ -516,6 +594,8 @@ async function mixAudioOffline() {
 
 async function exportMp4() {
   if (!timeline) return;
+  const started=performance.now(),lite=studio&&$('quality').value==='lite';
+  const width=lite?720:W,height=lite?1280:H,fps=lite?24:FPS;
   const status = $('exportStatus');
   const progress = $('exportProgress');
   const hasVoice = timeline.scenes.some((s) => s.audio);
@@ -527,7 +607,7 @@ async function exportMp4() {
   progress.value = 0;
   let output = null;
   try {
-    status.textContent = 'Loading Mediabunny from CDN…';
+    status.textContent = 'Preparing video…';
     const {
       Output, Mp4OutputFormat, BufferTarget, CanvasSource,
       AudioBufferSource, Quality,
@@ -535,16 +615,18 @@ async function exportMp4() {
     } = await import('mediabunny');
 
     const renderCanvas = ('OffscreenCanvas' in window)
-      ? new OffscreenCanvas(W, H)
-      : Object.assign(document.createElement('canvas'), { width: W, height: H });
+      ? new OffscreenCanvas(width,height)
+      : Object.assign(document.createElement('canvas'), { width,height });
     const rctx = renderCanvas.getContext('2d', { alpha: false });
 
+    rctx.scale(width/W,height/H);
     output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
 
     const videoCodecs = output.format.getSupportedVideoCodecs();
-    const orderedVideo = ['avc', ...videoCodecs.filter((c) => c !== 'avc')];
-    const videoCodec = await getFirstEncodableVideoCodec(orderedVideo, { width: W, height: H });
+    const orderedVideo = studio ? ['avc'] : ['avc', ...videoCodecs.filter((c) => c !== 'avc')];
+    const videoCodec = await getFirstEncodableVideoCodec(orderedVideo, { width,height });
     if (!videoCodec) {
+      if(studio) throw new Error('This device lacks H.264 export. Try a desktop browser.');
       throw new Error('This browser cannot encode MP4 video via WebCodecs ' +
         '(no encodable codec at 1080×1920). Use Chrome/Edge on the Mac, ' +
         'or the Node path: node generate.mjs --storyboard <file> --style ' +
@@ -555,10 +637,10 @@ async function exportMp4() {
     }
     const canvasSource = new CanvasSource(renderCanvas,
       { codec: videoCodec, quality: new Quality('high') });
-    output.addVideoTrack(canvasSource, { frameRate: FPS });
+    output.addVideoTrack(canvasSource, { frameRate: fps });
 
     const audioCodecs = output.format.getSupportedAudioCodecs();
-    const orderedAudio = ['aac', ...audioCodecs.filter((c) => c !== 'aac')];
+    const orderedAudio = studio ? ['aac'] : ['aac', ...audioCodecs.filter((c) => c !== 'aac')];
     const audioCodec = await getFirstEncodableAudioCodec(orderedAudio,
       { numberOfChannels: 2, sampleRate: 48000 });
     let audioSource = null;
@@ -567,16 +649,17 @@ async function exportMp4() {
         { codec: audioCodec, quality: new Quality('high') });
       output.addAudioTrack(audioSource);
     } else {
+      if(studio) throw new Error('AAC encoding unavailable. Try a desktop browser.');
       status.textContent = 'Warning: no encodable audio codec — exporting silent video.';
     }
 
     await output.start();
-    const totalFrames = Math.ceil(timeline.total * FPS);
+    const totalFrames = Math.ceil(timeline.total * fps);
     for (let frame = 0; frame < totalFrames; frame++) {
       if (exportCancelled) throw new Error('Export cancelled.');
-      drawFrameInto(rctx, frame / FPS);
+      drawFrameInto(rctx, frame / fps);
       // Await = backpressure: slows the loop when the encoder can't keep up.
-      await canvasSource.add(frame / FPS, 1 / FPS);
+      await canvasSource.add(frame / fps, 1 / fps);
       if (frame % 15 === 0) {
         progress.value = (frame / totalFrames) * 0.9;
         status.textContent =
@@ -594,6 +677,7 @@ async function exportMp4() {
       await audioSource.add(mixed);
       audioSource.close();
     }
+    if(exportCancelled) throw new Error('Export cancelled.');
     progress.value = 0.97;
     status.textContent = 'Finalizing MP4…';
     await output.finalize();
@@ -604,146 +688,38 @@ async function exportMp4() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
+    if(studio){
+      const save=$('save');
+      save.href=a.href;save.download=name;save.hidden=false;
+    }
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    if(studio){
+      stats.exportTime=seconds(started);
+      stats.firstDownloadRequestTime??=seconds(0);
+      stats.exports++;
+      made.add(lines(rawBoard));
+      stats.projects=made.size;
+      if(made.size===2)stats.secondProjectTime??=seconds(0);
+      metrics();
+    }
+    if(!studio)setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     progress.value = 1;
     status.textContent =
-      `✓ Exported ${name} — ${(blob.size / 1048576).toFixed(1)} MB, ` +
+      `MP4 ready · ${width}p · ${name} — ${(blob.size / 1048576).toFixed(1)} MB, ` +
       `${timeline.total.toFixed(1)}s, ${videoCodec}${audioCodec ? ` + ${audioCodec}` : ' (silent)'}` +
-      `${hasVoice ? '' : ' — NOTE: no voice; synthesize first for narration'}.`;
+      `${hasVoice ? '' : ' · no voice'}.`;
   } catch (e) {
     console.error(e);
     try { await output?.cancel(); } catch { /* already finalized/cancelled */ }
-    status.textContent = `✗ Export failed: ${e.message ?? e}`;
+    status.textContent = exportCancelled ? 'Export cancelled. Your scenes are ready to export again.' : `Export failed. ${e.message ?? e}`;
   } finally {
     $('exportBtn').disabled = false;
     $('exportCancelBtn').hidden = true;
   }
 }
 
-// ------------------------------------------------------------------- Ollama
-// POST http://localhost:11434/api/chat {model, stream:false, format:'json',
-// messages:[{role:'user', content}]} -> {message:{content}}.
-// CORS: Ollama allows localhost/127.0.0.1 origins by default; other origins
-// need OLLAMA_ORIGINS set on the server (docs/mac-setup.md).
-const OLLAMA_BASE = 'http://localhost:11434';
-let lastOllama = null; // {prompt, raw, error} for the fix-it retry
-
-function extractJson(text) {
-  const cleaned = text
-    .replace(/<think>[\s\S]*?<\/think>/g, '')
-    .replace(/```(?:json)?/gi, '')
-    .trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const first = cleaned.indexOf('{');
-    const last = cleaned.lastIndexOf('}');
-    if (first >= 0 && last > first) return JSON.parse(cleaned.slice(first, last + 1));
-    throw new Error('model reply contains no JSON object');
-  }
-}
-
-async function ollamaChat(messages, model) {
-  let res;
-  try {
-    res = await fetch(`${OLLAMA_BASE}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, stream: false, format: 'json', messages }),
-    });
-  } catch {
-    throw new Error(
-      'Cannot reach Ollama at http://localhost:11434. Is it running? ' +
-      'Start it with:  OLLAMA_ORIGINS=http://localhost:8000,http://127.0.0.1:8000 ollama serve' +
-      '  (if the Ollama app is running instead, quit it first, or set ' +
-      'OLLAMA_ORIGINS via launchctl and restart the app — see docs/mac-setup.md).');
-  }
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    if (res.status === 404) {
-      throw new Error(`Ollama returned 404 — model "${model}" is probably not ` +
-        `pulled yet. Run:  ollama pull ${model}\n${body}`);
-    }
-    if (res.status === 403) {
-      throw new Error('Ollama returned 403 — this page\'s origin is not allowed. ' +
-        'Restart Ollama with OLLAMA_ORIGINS including this origin ' +
-        `(${location.origin}); see docs/mac-setup.md.\n${body}`);
-    }
-    throw new Error(`Ollama HTTP ${res.status}: ${body}`);
-  }
-  const data = await res.json();
-  return data?.message?.content ?? '';
-}
-
-async function generateWithOllama(retry) {
-  const status = $('ollamaStatus');
-  const model = $('ollamaModel').value.trim() || 'qwen3:8b';
-  $('ollamaBtn').disabled = true;
-  $('ollamaRetryBtn').disabled = true;
-  try {
-    let messages;
-    if (retry && lastOllama) {
-      status.textContent = `Asking ${model} to fix its JSON…`;
-      messages = [
-        { role: 'user', content: lastOllama.prompt },
-        { role: 'assistant', content: lastOllama.raw },
-        {
-          role: 'user',
-          content: 'That reply failed validation with this error:\n' +
-            `${lastOllama.error}\nReply with ONLY the corrected JSON object. ` +
-            'No markdown fences, no commentary.',
-        },
-      ];
-    } else {
-      const input = $('ollamaInput').value.trim();
-      if (!input) throw new Error('Enter a topic (or script) first.');
-      status.textContent = 'Loading prompts/storyboard-prompt.md…';
-      const promptRes = await fetch('../prompts/storyboard-prompt.md');
-      if (!promptRes.ok) {
-        throw new Error('Could not fetch ../prompts/storyboard-prompt.md — ' +
-          'serve the project root (python3 -m http.server 8000), not web/.');
-      }
-      // Same fill as src/providers.mjs buildPrompt() (Node-only module).
-      const prompt = (await promptRes.text())
-        .replace('{{MODE}}', $('ollamaMode').value)
-        .replace('{{INPUT}}', input);
-      lastOllama = { prompt, raw: '', error: '' };
-      status.textContent =
-        `Generating with ${model} (local, may take a minute on first load)…`;
-      messages = [{ role: 'user', content: prompt }];
-    }
-    const raw = await ollamaChat(messages, model);
-    $('ollamaRaw').textContent = raw;
-    lastOllama.raw = raw;
-    let parsed;
-    try {
-      parsed = extractJson(raw);
-      validateStoryboard(parsed, CATALOGS);
-    } catch (e) {
-      lastOllama.error = String(e.message ?? e);
-      $('ollamaRetryBtn').hidden = false;
-      status.textContent =
-        `✗ Model reply failed validation:\n${lastOllama.error}\n` +
-        'Use "Retry: ask model to fix its JSON", or edit the raw reply and paste it above.';
-      return;
-    }
-    $('ollamaRetryBtn').hidden = true;
-    $('pasteArea').value = JSON.stringify(parsed, null, 2);
-    setStoryboard(parsed, `Ollama (${model})`);
-    status.textContent = '✓ Storyboard generated and loaded. Preview it, then synthesize voice.';
-  } catch (e) {
-    console.error(e);
-    status.textContent = `✗ ${e.message ?? e}`;
-  } finally {
-    $('ollamaBtn').disabled = false;
-    $('ollamaRetryBtn').disabled = false;
-  }
-}
-
-// -------------------------------------------------------------------- wiring
 function wire() {
-  reportCapabilities();
+  if(!studio) reportCapabilities();
   document.querySelectorAll('input[name="style"]').forEach((radio) => {
     radio.addEventListener('change', () => {
       styleId = radio.value;
@@ -760,48 +736,155 @@ function wire() {
     playhead = Number(e.target.value);
     drawAt(playhead);
   });
-  $('fileInput').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (file) loadStoryboardText(await file.text(), file.name);
-    e.target.value = '';
-  });
-  $('loadPasteBtn').addEventListener('click', () =>
-    loadStoryboardText($('pasteArea').value, 'pasted JSON'));
-  $('loadSampleBtn').addEventListener('click', async () => {
-    try {
-      const res = await fetch('../samples/storyboard-v2.json');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      loadStoryboardText(await res.text(), 'samples/storyboard-v2.json');
-    } catch (e) {
-      $('sbStatus').textContent =
-        `✗ Could not load sample (${e.message}). Serve the project root: ` +
-        'python3 -m http.server 8000, then open http://localhost:8000/web/';
-    }
-  });
-  $('voiceSel').addEventListener('change', () => { stopPlayback(); rebuildTimeline(); });
-  $('ttsBtn').addEventListener('click', synthesizeAll);
-  $('exportBtn').addEventListener('click', exportMp4);
-  $('exportCancelBtn').addEventListener('click', () => { exportCancelled = true; });
-  $('ollamaBtn').addEventListener('click', () => generateWithOllama(false));
-  $('ollamaRetryBtn').addEventListener('click', () => generateWithOllama(true));
+}
 
-  let dragDepth = 0;
-  window.addEventListener('dragenter', (e) => {
-    e.preventDefault(); dragDepth++; $('dropHint').hidden = false;
-  });
-  window.addEventListener('dragleave', () => {
-    if (--dragDepth <= 0) { dragDepth = 0; $('dropHint').hidden = true; }
-  });
-  window.addEventListener('dragover', (e) => e.preventDefault());
-  window.addEventListener('drop', async (e) => {
+function clearDownload(){
+  if(!$('save').hidden) URL.revokeObjectURL($('save').href);
+  $('save').hidden=true;
+  $('exportStatus').textContent='';
+}
+
+let busy=false;
+async function run(fn){
+  if(busy)return;
+  busy=true;
+  $('sceneList').inert=true;
+  stopPlayback();
+  clearDownload();
+  const controls=document.querySelectorAll('form button,form textarea,select,#sample,#ttsBtn,#exportBtn,#sfxToggle');
+  controls.forEach(el=>el.disabled=true);
+  try{await fn();}
+  catch(e){$('message').textContent=e.message||'Please try again.';}
+  finally{
+    busy=false;
+    $('sceneList').inert=false;
+    controls.forEach(el=>el.disabled=false);
+    pending();
+  }
+}
+async function showBoard(raw,source){
+  if(!setStoryboard(raw,source))throw new Error('Invalid scenes. Please try again.');
+  applied=$('script').value.trim();
+  $('sbStatus').textContent=source+' · '+sb.title;
+  $('ttsStatus').textContent='';
+  $('message').textContent='';
+  $('ttsBtn').disabled=$('exportBtn').disabled=true;
+  playhead=Math.min(1.4,timeline.scenes[0].sceneDur/2);
+  drawAt(playhead);
+  stats.openTime??=seconds(0);metrics();
+}
+async function initStudio(){
+  const {fromScript}=await import('/scenes.mjs');
+  const {check,autoLight}=await import('/director.mjs');
+  editor=await import('/editor.mjs');
+  if(autoLight(navigator)){
+    $('quality').value='lite';$('voiceSel').value='';
+  }
+  $('quality').onchange=clearDownload;
+  $('skipVoice').onclick=async()=>{(await import('/speech.mjs')).stopVoice();};
+  function draftChanged(){
+    pending();
+    clearDownload();
+    $('ttsStatus').textContent='';
+    $('message').textContent=draftPending?'Apply this script with Animate five scenes before editing or exporting.':'';
+  }
+  $('script').oninput=draftChanged;
+  $('fillScript').onclick=()=>{
+    $('script').value=[
+      'A phone lights up beside your book.',
+      'You read one message and lose your place.',
+      'Your brain needs to find the thread again.',
+      'Leave your phone outside the room.',
+      'Now read a whole page without stopping.'
+    ].join('\n');
+    draftChanged();
+  };
+  $('dismiss').onclick=()=>$('editDialog').close();
+  $('applyEdit').onclick=()=>{
+    const i=editingScene;
+    try{
+      const revised=editor.saveScene(rawBoard,i);
+      const previous=rawBoard.scenes.map(s=>s.narration).join('\n');
+      const copy=$('script').value.trim().split(/\r?\n/).map(l=>l.trim()).filter(Boolean).join('\n');
+      if(!setStoryboard(revised,'Edited'))throw Error('Check the wording and try again.');
+      if(copy===previous||revised.scenes.length===5)$('script').value=lines(revised);
+      applied=$('script').value.trim();
+      pending();
+      $('editDialog').close();
+      $('editError').textContent='';
+      clearDownload();
+      $('message').textContent='Scene '+(i+1)+' updated. The other scenes are unchanged.';
+      $('ttsStatus').textContent='';
+      playhead=timeline.scenes[i].start+.5;
+      drawAt(playhead);
+      if($('voiceSel').value && timeline.scenes.filter(s=>!s.audio).length===1)run(synthesizeAll);
+    }catch(error){$('editError').textContent=error.message;}
+  };
+  $('form').onsubmit=e=>{
     e.preventDefault();
-    dragDepth = 0; $('dropHint').hidden = true;
-    const file = e.dataTransfer?.files?.[0];
-    if (file) loadStoryboardText(await file.text(), file.name);
+    run(async()=>{
+      $('ttsStatus').textContent='';
+      const script=$('script').value;
+      const board=rawBoard?.scenes.length===5&&script.trim()===lines(rawBoard)?rawBoard:fromScript(script);
+      await showBoard(board,'Script');
+      $('message').textContent='Five scenes ready. Use Edit for titles, actions and props.';
+      if($('voiceSel').value)await synthesizeAll();
+      playhead=0;drawAt(0);
+    });
+  };
+  if($('ask')) $('ask').onclick=()=>{
+    run(async()=>{
+      const topic=$('topic').value.trim();
+      if(topic.length<3)throw new Error('Enter at least three characters.');
+      $('message').textContent='Writing and checking your scenes…';
+      const r=await fetch('/api/storyboard',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({topic}),signal:AbortSignal.timeout(195000)});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok || !data?.board)throw new Error(data?.error||'Generation unavailable. Please try again later.');
+      await showBoard(data.board,'AI draft');
+      $('message').textContent='Five scenes ready · '+data.provider+' · '+data.attempt+' model call(s). Review the script before sharing.';
+      if($('voiceSel').value)await synthesizeAll();
+      playhead=0;drawAt(0);
+    });
+  };
+  $('focus').onclick=()=>run(async()=>{
+    if($('script').value.trim()&&!confirm('Replace your current script with the reading demo?'))return;
+    const res=await fetch('/focus.json');
+    if(!res.ok)throw Error('Reading demo unavailable.');
+    const raw=await res.json();
+    $('script').value=lines(raw);
+    await showBoard(raw,'Hand-directed');
   });
+  $('sample').onclick=()=>run(async()=>{
+    const res=await fetch('/example.json');
+    if(!res.ok)throw new Error('Example unavailable. Try reloading.');
+    await showBoard(await res.json(),'Example');
+    applied='';
+    if($('script').value.trim())$('message').textContent='Showing example. Apply your draft or clear the script before exporting.';
+  });
+  $('style').onchange=()=>{clearDownload();styleId=$('style').value;prevCanvasKey='';drawAt(playhead);};
+  $('voiceSel').onchange=()=>{stopPlayback();clearDownload();$('ttsStatus').textContent='';rebuildTimeline();pending();};
+  $('sfxToggle').onchange=()=>{stopPlayback();clearDownload();};
+  $('ttsBtn').onclick=()=>run(synthesizeAll);
+  $('exportBtn').onclick=()=>run(async()=>{
+    if($('voiceSel').value && timeline.scenes.some(s=>!s.audio) && !await synthesizeAll())return;
+    if($('script').value.trim()!==applied||styleId!==$('style').value||timeline.scenes.some((e,i)=>e.scene!==sb.scenes[i]))
+      throw Error('Apply the script and review your preview first.');
+    const theme=getTheme(styleId);
+    const probe=document.createElement('canvas').getContext('2d');
+    const measure=font=>(text,size)=>{
+      probe.font=size+'px '+font;
+      return probe.measureText(text).width;
+    };
+    check(rawBoard,sb,{sceneDurs:timeline.scenes.map(s=>s.sceneDur),
+      measure:measure(theme.fontDisplay),captionMeasure:measure(theme.fontSub)});
+    await exportMp4();
+  });
+  $('exportCancelBtn').onclick=()=>{exportCancelled=true;};
+  $('sample').click();
 }
 
 wire();
-loadFonts().then(() => drawAt(playhead));
-// Auto-load the sample so the first paint shows the engine working.
-$('loadSampleBtn').click();
+await loadFonts();
+if(studio) initStudio();
+else (await import('./local.mjs')).init({$,validateStoryboard,CATALOGS,setStoryboard,loadStoryboardText,stopPlayback,rebuildTimeline,synthesizeAll,exportMp4,cancel:()=>{exportCancelled=true;}});

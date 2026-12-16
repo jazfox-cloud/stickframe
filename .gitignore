@@ -25,3 +25,10 @@ runs/
 # Local render outputs (reference renders live in samples/, tracked above)
 out.mp4
 out-*.mp4
+
+/.wrangler/
+/dist/
+.dev.vars*
+/showcase/
+
+/studio-static/
