@@ -36,8 +36,9 @@ if (!storyboardPath) {
 
 let sb;
 try {
-  sb = normalizeStoryboard(JSON.parse(fs.readFileSync(storyboardPath, 'utf8')));
-  validateStoryboard(sb, { backgrounds: BACKGROUNDS, props: PROPS, diagrams: DIAGRAMS });
+  const raw = JSON.parse(fs.readFileSync(storyboardPath, 'utf8'));
+  validateStoryboard(raw, { backgrounds: BACKGROUNDS, props: PROPS, diagrams: DIAGRAMS });
+  sb = normalizeStoryboard(raw);
 } catch (e) {
   console.error(`storyboard error: ${e.message}`);
   process.exit(2);

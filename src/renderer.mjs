@@ -6,7 +6,7 @@ import { drawCharacter, evalActionTrack, endPose, easeOutBack, FACE_PARAMS, blen
 import { drawBackground, drawProp, drawDiagram } from './library.mjs';
 import { cueAt } from './subtitles.mjs';
 import { cameraAt, computeLayout, charXAt } from './layout.mjs';
-import { TWO_HAND_PROPS } from './storyboard.mjs';
+import { DEFAULT_RELEASE_DUR, DEFAULT_STATE_DUR, TWO_HAND_PROPS } from './storyboard.mjs';
 export const TRANSITION_SEC = 0.45;
 
 // Precompute per-scene data the renderer needs repeatedly:
@@ -80,6 +80,16 @@ function propPos(p, frac) {
 function propStateAt(p, frac) {
   if (p.stateTo && frac >= (p.stateAt ?? 0)) return p.stateTo;
   return p.state ?? null;
+}
+// Animated state change: over stateDur (default DEFAULT_STATE_DUR)
+// after stateAt, blend 0->1 from the old state to the new one so
+// closing/opening reads as motion, not a pop. drawProp crossfades.
+export function propStateInfoAt(p, frac) {
+  if (!p.stateTo || frac < (p.stateAt ?? 0))
+    return { state: p.state ?? null, from: null, blend: 1 };
+  const dur = p.stateDur ?? DEFAULT_STATE_DUR;
+  const blend = easeInOut(clamp((frac - (p.stateAt ?? 0)) / Math.max(0.01, dur), 0, 1));
+  return { state: p.stateTo, from: blend < 1 ? (p.state ?? null) : null, blend };
 }
 
 function popScale(frac, appearAt, durFrac = 0.09) {
@@ -155,10 +165,10 @@ export function holdEntriesOf(ch) {
       stateAt: ch.holdStateAt ?? null, gripOffset: null,
       release: null, releaseDur: null, legacy: true }] : []),
     ...(ch.holds ?? []),
-  ].map((h) => ({ ...h, identity: h.instance ?? h.id }));
+  ].map((h) => ({ ...h, identity: h.instance ?? h.item ?? h.id }));
 }
 
-export const DEFAULT_RELEASE_DUR = 0.12;
+export { DEFAULT_RELEASE_DUR };
 
 // Held / releasing / released prop placements at a scene fraction, in
 // world (design) coordinates — the single geometry source shared by
@@ -180,7 +190,7 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
     const grip = h.grip ?? (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
     const baseScale = (h.scale ?? 0.52) * ch.scale;
     if (frac >= at && (until === null || frac < until)) {
-      const s = popScale(frac, at);
+      const s = h.fromTransfer ? 1 : popScale(frac, at);
       if (s <= 0) continue;
       const anchor = grip === 'both'
         ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
@@ -191,7 +201,28 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
         y: anchor.y + (off.dy ?? -4) * ch.scale,
       };
       let pos = palm, scale = baseScale * s, phase = 'held';
-      if (h.release && until !== null) {
+      if (h.transfer && frac >= h.transfer.at) {
+        // palm-to-palm transfer: ease to the receiver's palm (their
+        // hold for the same identity starts at until). One copy.
+        const recv = prep.chars.find((c) => c.id === h.transfer.to);
+        const recvHold = recv ? holdEntriesOf(recv)
+          .find((rh) => rh.identity === h.identity) : null;
+        if (recv) {
+          const rj = jointsAt(prep, recv, frac).J;
+          const rGrip = recvHold?.grip ??
+            (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
+          const rAnchor = rGrip === 'both'
+            ? { x: (rj.handL.x + rj.handR.x) / 2, y: (rj.handL.y + rj.handR.y) / 2 }
+            : rGrip === 'handL' ? rj.handL : rj.handR;
+          const f = easeInOut(clamp((frac - h.transfer.at) /
+            Math.max(0.01, h.transfer.dur ?? 0.18), 0, 1));
+          pos = { x: lerp(palm.x, rAnchor.x, f),
+            y: lerp(palm.y, rAnchor.y, f) - Math.sin(f * Math.PI) * 18 };
+          scale = lerp(baseScale,
+            (recvHold?.scale ?? h.scale ?? 0.52) * recv.scale, f);
+          phase = 'transferring';
+        }
+      } else if (h.release && until !== null) {
         const dur = h.releaseDur ?? DEFAULT_RELEASE_DUR;
         const start = until - dur;
         if (frac >= start) {
@@ -201,13 +232,16 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
             y: lerp(palm.y, h.release.y, f) - Math.sin(f * Math.PI) * 26,
           };
           scale = lerp(baseScale, (h.release.scale ?? h.scale ?? 0.52) * ch.scale, f);
+          if (h.release.into) scale *= lerp(1, 0.32, f); // sinks into container
           phase = 'releasing';
         }
       }
+      const si = propStateInfoAt(h, frac);
       out.push({ h, identity: h.identity, grip, phase, x: pos.x, y: pos.y,
-        scale, state: propStateAt(h, frac), palm });
+        scale, state: si.state, stateFrom: si.from, stateBlend: si.blend, palm });
     } else if (h.release && until !== null && frac >= until) {
-      out.push({ h, identity: h.identity, grip, phase: 'released',
+      out.push({ h, identity: h.identity, grip,
+        phase: h.release.into ? 'stored' : 'released',
         x: h.release.x, y: h.release.y,
         scale: (h.release.scale ?? h.scale ?? 0.52) * ch.scale,
         state: h.release.state ?? h.stateTo ?? h.state ?? null,
@@ -274,7 +308,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     if (s <= 0) continue;
     const pp = propPos(p, frac);
     const fix = layout.props[pi];
-    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: propStateAt(p, frac) });
+    const si = propStateInfoAt(p, frac); drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: si.state, stateFrom: si.from, stateBlend: si.blend });
   }
 
   // V2 handshake pairing: when two characters run the handshake action in
@@ -310,7 +344,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
       if (hp.phase !== 'released') continue;
       drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
         { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
-          state: hp.state });
+          state: hp.state, stateFrom: hp.stateFrom, stateBlend: hp.stateBlend });
     }
   }
 
@@ -351,7 +385,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     for (const hp of held) {
       drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
         { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
-          state: hp.state });
+          state: hp.state, stateFrom: hp.stateFrom, stateBlend: hp.stateBlend });
     }
   }
 
@@ -361,7 +395,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     if (s <= 0) continue;
     const pp = propPos(p, frac);
     const fix = layout.props[pi];
-    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: propStateAt(p, frac) });
+    const si = propStateInfoAt(p, frac); drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: si.state, stateFrom: si.from, stateBlend: si.blend });
   }
 
   ctx.restore(); // camera

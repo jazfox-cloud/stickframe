@@ -540,7 +540,7 @@ await ok('focus: seated action family + prop states validate and normalize', () 
   const norm = normalizeStoryboard(focus);
   assert.equal(norm.scenes[0].props.find((p) => p.id === 'phone').stateTo, 'lit');
   assert.equal(norm.scenes[1].characters[0].holds[0].state, 'message');
-  assert.equal(norm.scenes[3].characters[0].xMoveAt, 0.16);
+  assert.equal(norm.scenes[3].characters[0].xMoveAt, 0.14); // round2b door-crossing retime
   for (const demo of ['storyboard-demo-recipe.json', 'storyboard-demo-manual.json']) {
     const sb = JSON.parse(readFileSync(path.join(ROOT, 'samples/focus', demo), 'utf8'));
     assert.deepEqual(errorsOf(sb), [], demo);
@@ -691,6 +691,82 @@ await ok('round2: handoff continuity (teleport + duplicate caught, clean passes)
   const qaD = qaStoryboard(normalizeStoryboard(dup), { applyFixes: true });
   assert.ok(qaD.checks.find((c) => c.id === 'handoff-continuity')
     .failures.some((f) => /duplicate|exist once/.test(f.detail)));
+});
+
+await ok('round2b: Codex patch boundary cases (default releaseDur, scale jump, re-hold)', () => {
+  const mug = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/round2/storyboard-mug-table.json'), 'utf8'));
+  const short = structuredClone(mug);
+  delete short.scenes[1].characters[0].holds[0].releaseDur;
+  short.scenes[1].characters[0].holds[0].at =
+    short.scenes[1].characters[0].holds[0].until - 0.08;
+  assert.throws(() => validateStoryboard(short), /releaseDur/);
+  const huge = structuredClone(mug);
+  huge.scenes[1].characters[0].holds[0].release.scale = 1.4;
+  assert.equal(qaStoryboard(normalizeStoryboard(huge), { applyFixes: true })
+    .checks.find((c) => c.id === 'handoff-continuity').pass, false);
+  const again = structuredClone(mug);
+  again.scenes[1].characters[0].holds.push({ id: 'coffee', at: 0.77, grip: 'handR' });
+  assert.equal(qaStoryboard(normalizeStoryboard(again), { applyFixes: true })
+    .checks.find((c) => c.id === 'handoff-continuity').pass, false);
+  const distinct = structuredClone(mug);
+  distinct.scenes[1].characters[0].holds.push(
+    { id: 'coffee', instance: 'second-mug', at: 0.77, grip: 'handR' });
+  assert.equal(qaStoryboard(normalizeStoryboard(distinct), { applyFixes: true }).pass, true);
+});
+
+await ok('round2b B: item state chain continuity (book + laptop, errors caught)', () => {
+  for (const f of ['storyboard-book-chain.json', 'storyboard-laptop-chain.json']) {
+    const sb = JSON.parse(readFileSync(path.join(ROOT, 'samples/round2b', f), 'utf8'));
+    validateStoryboard(sb, CATALOGS);
+    assert.equal(qaStoryboard(normalizeStoryboard(sb), { applyFixes: true }).pass, true, f);
+  }
+  const book = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/round2b/storyboard-book-chain.json'), 'utf8'));
+  const teleportState = structuredClone(book);
+  teleportState.scenes[1].props.at(-1).state = 'reading';
+  assert.throws(() => validateStoryboard(teleportState), /state cannot teleport/);
+  const teleportPos = structuredClone(book);
+  teleportPos.scenes[1].props.at(-1).x = 700;
+  assert.throws(() => validateStoryboard(teleportPos), /landing position is preserved/);
+  const resize = structuredClone(book);
+  resize.scenes[1].props.at(-1).scale = 0.6;
+  assert.throws(() => validateStoryboard(resize), /keeps its size/);
+  const dup = structuredClone(book);
+  dup.scenes[1].characters[0].holds = [{ item: 'novel', at: 0, grip: 'both' }];
+  assert.throws(() => validateStoryboard(dup), /one object, one copy/);
+  // omitted state inherits previous end state
+  const norm = normalizeStoryboard(book);
+  assert.equal(norm.scenes[2].characters[0].holds[0].state, 'recall');
+});
+
+await ok('round2b C: two-character yield/listen/transfer, one copy only', () => {
+  const duo = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/round2b/storyboard-duo.json'), 'utf8'));
+  validateStoryboard(duo, CATALOGS);
+  assert.equal(qaStoryboard(normalizeStoryboard(duo), { applyFixes: true }).pass, true);
+  const noReceiver = structuredClone(duo);
+  noReceiver.scenes[2].characters[1].holds = [];
+  assert.throws(() => validateStoryboard(noReceiver), /no hold for it/);
+  const earlyReceiver = structuredClone(duo);
+  earlyReceiver.scenes[2].characters[1].holds[0].at = 0.5;
+  assert.throws(() => validateStoryboard(earlyReceiver), /no hold for it|one object/);
+});
+
+await ok('round2b P1: container storage (crate + tote, missing container caught)', () => {
+  const store = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/round2b/storyboard-store.json'), 'utf8'));
+  validateStoryboard(store, CATALOGS);
+  assert.equal(qaStoryboard(normalizeStoryboard(store), { applyFixes: true }).pass, true);
+  const noContainer = structuredClone(store);
+  noContainer.scenes[0].props = [];
+  assert.equal(qaStoryboard(normalizeStoryboard(noContainer), { applyFixes: true })
+    .checks.find((c) => c.id === 'handoff-continuity').pass, false);
+  const wrongPlace = structuredClone(store);
+  wrongPlace.scenes[0].characters[0].holds[0].release.x = 200;
+  wrongPlace.scenes[0].characters[0].holds[0].releaseDur = 0.4;
+  assert.equal(qaStoryboard(normalizeStoryboard(wrongPlace), { applyFixes: true })
+    .checks.find((c) => c.id === 'handoff-continuity').pass, false);
 });
 
 console.log(`\n${passed} tests passed`);

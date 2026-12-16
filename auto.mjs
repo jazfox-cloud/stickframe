@@ -78,5 +78,6 @@ try {
     console.log('acceptance mode: QA passed (failure or skipped QA would exit non-zero)');
 } catch (e) {
   console.error(`FAILED: ${e.message}`);
-  process.exit(1);
+  // Let native inference and encoding resources unwind before Node exits.
+  process.exitCode = 1;
 }

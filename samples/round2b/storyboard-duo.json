@@ -1,0 +1,316 @@
+{
+  "version": 1,
+  "title": "Yield, Listen, Hand It Over",
+  "_handWritten": "ALL fields hand-authored (round2 C demo). Two characters, depth lanes for passing; item 'key1' transferred palm-to-palm; no statistics.",
+  "characters": {
+    "ana": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    },
+    "ben": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue"
+      }
+    }
+  },
+  "items": {
+    "key1": {
+      "prop": "key",
+      "scale": 0.62,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Yield: Ana steps aside into the near lane (larger, lower), Ben passes in the far lane through the doorway side.",
+      "narration": "Step aside and let them pass first.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 0.95
+        },
+        "to": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 0.95
+        }
+      },
+      "props": [
+        {
+          "id": "door",
+          "x": 900,
+          "y": 1309,
+          "scale": 2.1,
+          "state": "open"
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 520,
+          "xTo": 430,
+          "xMoveAt": 0.08,
+          "xMoveDur": 0.34,
+          "y": 46,
+          "scale": 1.1,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "walk",
+              "at": 0
+            },
+            {
+              "action": "yield",
+              "at": 0.42
+            },
+            {
+              "action": "idle",
+              "at": 0.92
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.6
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 250,
+          "xTo": 760,
+          "xMoveAt": 0.3,
+          "xMoveDur": 0.58,
+          "y": -34,
+          "scale": 0.9,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "walk",
+              "at": 0.3
+            },
+            {
+              "action": "idle",
+              "at": 0.9
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.85
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Listen: Ben explains, Ana listens with nods, gaze on him.",
+      "narration": "Then listen before you answer.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.02
+        },
+        "to": {
+          "x": 540,
+          "y": 1070,
+          "zoom": 1.1
+        }
+      },
+      "characters": [
+        {
+          "id": "ana",
+          "x": 380,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "listen",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.75
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": -0.1
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 700,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "explain",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": -0.1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Handoff: Ana gives the key, Ben receives; exactly one key before, during and after (transfer + item-uniqueness QA).",
+      "narration": "Hand over the key, one copy only.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.05
+        },
+        "to": {
+          "x": 540,
+          "y": 1070,
+          "zoom": 1.12
+        }
+      },
+      "characters": [
+        {
+          "id": "ana",
+          "x": 390,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "give",
+              "at": 0.3
+            },
+            {
+              "action": "idle",
+              "at": 0.82
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0,
+              "until": 0.72,
+              "grip": "handR",
+              "transfer": {
+                "to": "ben",
+                "at": 0.48,
+                "dur": 0.24
+              }
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.2
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 690,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "receive",
+              "at": 0.38
+            },
+            {
+              "action": "celebrate",
+              "at": 0.88
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.72
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0.72,
+              "grip": "handL",
+              "fromTransfer": true
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": 0.2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

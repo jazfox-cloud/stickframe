@@ -3,6 +3,27 @@
 All dates are the day the version was frozen/delivered. Cost note for every
 version: **$0 paid API** — local models and deterministic code only.
 
+## round2b — 2026-12-16 (Codex patch + B/C/P1)
+
+Follow-up branch off `muse/round2-motion-qa` (`e53f06d`, true parent
+`c6acac8`); frozen branches untouched. $0, zero remote inference.
+
+- Codex `engine.patch` applied whole after `git apply --check`;
+  hold-check matches expected output; five boundary cases now tests.
+- B: `items` registry cross-scene state chains (identity/size/
+  orientation/state/landing preserved, state inheritance, animated
+  `stateDur`); open-book closed/recall, laptop closed/open/working.
+  Book + laptop chain demos.
+- C: `yield`/`listen`/`give`/`receive` actions, depth-lane passing,
+  palm-to-palm `transfer` with receiver validation; QA 14 checks
+  (added `item-uniqueness`). Duo demo.
+- P1: container storage via `release.into` (stored items not drawn,
+  container/mouth QA), new `tote-bag` prop, box/tote open/closed/full,
+  door closed/open. Store demo (coins→crate, key→tote).
+- Focus scene 4: door opens, visible threshold, walk through before
+  setting phone outside. Mug scene 3: actually typing.
+- 41 tests pass. Spec: `docs/round2b-state-duo-store.md`.
+
 ## round2 P0+A — 2026-12-16 (hold validation/QA + release handoff)
 
 On branch `muse/round2-motion-qa` from `1b6b09d`; frozen branches

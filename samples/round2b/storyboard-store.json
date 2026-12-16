@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "title": "Put It Away, Twice",
+  "_handWritten": "ALL fields hand-authored (round2 P1 container demo). release.into storage, two containers/contexts; no statistics.",
+  "characters": {
+    "ana": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    }
+  },
+  "items": {
+    "coins1": {
+      "prop": "coins",
+      "scale": 0.66,
+      "flip": false
+    },
+    "key1": {
+      "prop": "key",
+      "scale": 0.62,
+      "flip": false
+    },
+    "crate": {
+      "prop": "box",
+      "scale": 1.25,
+      "flip": false
+    },
+    "tote": {
+      "prop": "tote-bag",
+      "scale": 1.15,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Coins into open crate; crate open->full as they sink in (stored, not drawn after).",
+      "narration": "Put the coins away in the crate.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1100,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 560,
+          "y": 1100,
+          "zoom": 1.06
+        }
+      },
+      "props": [
+        {
+          "item": "crate",
+          "x": 760,
+          "y": 1380,
+          "state": "open",
+          "stateTo": "full",
+          "stateAt": 0.66,
+          "stateDur": 0.2
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 480,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "carry",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.4
+            },
+            {
+              "action": "celebrate",
+              "at": 0.85
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.75
+            }
+          ],
+          "holds": [
+            {
+              "item": "coins1",
+              "at": 0,
+              "until": 0.72,
+              "grip": "both",
+              "release": {
+                "x": 757,
+                "y": 1330,
+                "into": "crate",
+                "surface": "crate"
+              },
+              "releaseDur": 0.24
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 720,
+              "y": 1300,
+              "at": 0.42,
+              "until": 0.8
+            },
+            {
+              "limb": "handL",
+              "x": 680,
+              "y": 1320,
+              "at": 0.42,
+              "until": 0.8
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Second context: key into tote bag; tote open->full.",
+      "narration": "And drop the key in the tote.",
+      "background": "street",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1100,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 560,
+          "y": 1100,
+          "zoom": 1.06
+        }
+      },
+      "props": [
+        {
+          "item": "tote",
+          "x": 760,
+          "y": 1390,
+          "state": "open",
+          "stateTo": "full",
+          "stateAt": 0.66,
+          "stateDur": 0.2
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 480,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "walk",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.38
+            },
+            {
+              "action": "wave",
+              "at": 0.85
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0,
+              "until": 0.72,
+              "grip": "handR",
+              "release": {
+                "x": 760,
+                "y": 1340,
+                "into": "tote",
+                "surface": "tote-bag"
+              },
+              "releaseDur": 0.24
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 730,
+              "y": 1310,
+              "at": 0.42,
+              "until": 0.8
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
