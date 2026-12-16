@@ -1,0 +1,355 @@
+// Local director. Keep the original words as the only source of narration.
+// First resolve the setting and cast; then stage the action with the previous
+// shot's object state. A missing visual is a review item, never a random icon.
+import {check} from './director.mjs';
+
+const rooms=[
+  [/\b(office|inbox|emails?|colleagues?|coworkers?)\b/,'office'],
+  [/\b(gym|workout|training|exercise|weights?)\b/,'gym'],
+  [/\b(classroom|teacher|students?|lesson)\b/,'classroom'],
+  [/\b(kitchen|breakfast|cooking|bake|dinner)\b/,'kitchen'],
+  [/\b(garden|park|outdoors|forest)\b/,'park'],
+  [/\b(street|sidewalk|traffic)\b/,'street'],
+  [/\b(room|bedroom|home|desk|shelf|couch|window)\b/,'room']
+];
+const pair=/\b(two (?:people|friends|students|colleagues|coworkers|neighbors|children|strangers|teammates|travelers|readers)|each other|one another|shake hands|handshake|teammate|colleague|friend|coworker|partner|neighbor|classmate)\b/;
+const book=/\b(books?|textbooks?|novels?|pages?|chapters?|notebooks?|journals?|diaries|diary|manual|magazine|paragraph|library|bookmark|reread|reading)\b/;
+const device=/\b(phone|smartphone|cellphone|mobile|notifications?|messages?|texts?|texting|scroll(?:s|ing)?|alerts?)\b/;
+const money=/\b(money|coins?|budget|prices?|spend(?:s|ing)?|bills?|costs?|savings|cash|payments?|pay|paid|expensive|purchase[sd]?|purchasing|buy(?:s|ing)?|wallet|total|expenses?)\b/;
+const computer=/\b(laptop|computer|emails?|inbox|typing|type|keyboard|work|working|tasks?|files?|draft|browser|tabs?)\b/;
+const itemRules=[
+  [/\b(box(?:es)?|parcel|package|carton|packing|pack)\b/,'box','Packing'],
+  [/\b(keys?|unlock(?:s|ing)?)\b/,'key','Key'],
+  [/\b(alarms?|timer|clock|minutes?|hours?|time|deadline|later|wait)\b/,'clock','Time'],
+  [/\b(dumbbells?|weights?|workout|exercise|lifting|training)\b/,'dumbbell','Training'],
+  [/\b(umbrella|rain(?:y|ing)?|downpour)\b/,'umbrella','Rain'],
+  [/\b(batter(?:y|ies)|charg(?:e|ing|er))\b/,'battery','Power'],
+  [/\b(coffee|mug|cup|tea|cocoa)\b/,'coffee','Break'],
+  [/\b(plant|plants|houseplant|tree|seedling|garden|flower|pot|leaves|leaf|roots?|sprout|soil|seed)\b/,'plant','Growth'],
+  [/\b(schedule|calendar|appoint(?:ment|ments)|plan(?:ning)?|dates?|tomorrow|week)\b/,'calendar','Planning'],
+  [/\b(idea|solution|inspiration)\b/,'lightbulb','Idea'],
+  [/\b(brain|attention|memory|remember|focus)\b/,'brain','Attention'],
+  [/\b(love|kindness|heart|gratitude)\b/,'heart','Care']
+];
+const titles=Object.fromEntries(itemRules.map(([,id,name])=>[id,name]));
+const gestureRules=[
+  [/\b(shake hands|handshake)\b/,'handshake'],
+  [/\b(hello|goodbye|hi|greet\w*|wave[sd]?|waving|welcomes?)\b/,'wave'],
+  [/\b(applaud\w*|claps?|clapping)\b/,'clap'],
+  [/\b(congratulat\w*|celebrat\w*|cheer\w*|success)\b/,'celebrate'],
+  [/\b(dance[sd]?|dancing)\b/,'dance'],
+  [/\b(bow[sd]?|thank\w*)\b/,'bow'],
+  [/\b(points?|pointing|gestures?|shows?|showing)\b/,'point'],
+  [/\b(write[sd]?|writing|notes? down|record(?:s|ing)?)\b/,'write'],
+  [/\b(ask\w*|say[si]?|talk\w*|speak\w*|explain\w*|tells?|repl(?:y|ies)|answer[sd]?|suggest\w*)\b/,'explain'],
+  [/\b(arrive[sd]?|approach\w*|walk\w*|cross(?:es)?|stepp?\w*|enter[sd]?|meet[si]?|passes|strides?)\b/,'walk'],
+  [/\b(jogs?|jogging|run(?:s|ning)?)\b/,'run'],
+  [/\b(recall\w*|listen\w*|think\w*|wonder\w*|guess\w*|ponder\w*|consider\w*|remember\w*)\b/,'think'],
+  [/\b(rests?|resting|pause[sd]?|stops?|waits?|quiet|silent|stand(?:s|ing)?|still)\b/,'idle']
+];
+const motion=/\b(lift\w*|carry|carrying|carries|take[sn]?|pick\w* up|holds?|holding|grab\w*|bring\w*|rais\w*)\b/;
+const put=/\b(put\w*|leave[sd]?|left|set[st]?|place[sd]?|placing|lay[sd]?|drop\w*)\b.{0,38}\b(down|on|away|aside|outside|back|behind|into|in|by)\b/;
+const stop=/\b(ignore\w*|avoid\w*|never|do not|don['’]t|without|resist\w*|instead of|no more|skip\w*|refrain)\b/;
+const anaphor=/\b(it|its|them|this|that|again|another|same|back)\b/;
+
+function actor(id,x,facing,action,expression){
+  return {id,x,facing,actions:[{at:0,action}],expressions:[{at:0,expression}]};
+}
+function then(ch,action,at=.55){ch.actions.push({action,at});}
+function move(ch,to,duration=.61){
+  ch.xTo=to;ch.xMoveAt=.04;ch.xMoveDur=duration;
+}
+function feel(ch,expression,at=.59){ch.expressions.push({at,expression});}
+function stage(s,id,x,y,scale,extra={}){
+  const item={id,x,y,scale,...extra};
+  s.props.push(item);
+  return item;
+}
+function hold(ch,id,grip,scale,extra={}){
+  const item={id,grip,scale,at:0,...extra};
+  (ch.holds??=[]).push(item);
+  return item;
+}
+function sound(s,type,at){(s.sfx??=[]).push({type,at});}
+function label(s,title){
+  s.text={position:'top',appearAt:.06,content:title,size:92};
+}
+function review(s,msg){s._review=msg;}
+function seated(s,ch,action){
+  ch.actions=[{action,at:0}];
+  ch.x=320;
+  ch.gaze=[{at:0,x:.34,y:.82}];
+  stage(s,'chair',285,1363,1.5);
+  s.camera={from:{x:495,y:1160,zoom:1.26},to:{x:485,y:1175,zoom:1.36}};
+}
+function tabletop(s,id,state){
+  const obj=stage(s,id,655,1220,id==='phone' ? .8 : .86,state?{state}:{});
+  stage(s,'side-table',655,1399,1.3);
+  return obj;
+}
+function illuminate(s,p){
+  Object.assign(p,{state:'off',stateTo:'lit',stateAt:.38});
+  sound(s,'ding',.38);
+}
+
+function pages(s,ch,t,mem){
+  const shut=/\b(closes?|closed|closing|shut\w*|cover\w*|put away)\b/.test(t);
+  const open=/\b(open\w*|reopen\w*|flip\w*|turn\w*|reread|read|reading|check|scan\w*)\b/.test(t);
+  const negated=stop.test(t.split(/\b(?:close|shut|read|open|check|turn)\w*\b/)[0]);
+  const closed=shut?!negated:open?negated:mem.closed;
+  mem.closed=closed;
+  mem.book=true;
+  if(closed){
+    const recall=/\b(recall|remember|memory|think)\b/.test(t);
+    ch.actions=[{at:0,action:recall?'think':'idle'}];
+    stage(s,'book',686,1168,1.25);
+    stage(s,'side-table',686,1399,1.3);
+    label(s,recall?'Recall':'Book closed');
+    if(shut)sound(s,'click',.12);
+    return;
+  }
+  const scan=/\b(lost|lose|scan\w*|rebuild|find|review|reread|again|search\w*|check|missing)\b/.test(t);
+  const finish=/\b(finish\w*|complete\w*|last|end)\b/.test(t);
+  seated(s,ch,scan?'scan':'sit-read');
+  hold(ch,'open-book','both',1.05,{state:scan?'lost':'page-turn',
+    ...(scan||finish?{stateTo:finish?'done':'reading',stateAt:.72}:{})});
+  if(scan)ch.gaze=[{at:0,x:-.6,y:.86},{at:.32,x:.72,y:.84},{at:.58,x:-.48,y:.86}];
+  if(scan||finish)feel(ch,'happy',.76);
+
+  if(!device.test(t))label(s,scan?'Find the line':'Reading');
+}
+function release(s,ch,id,t,mem){
+  const phone=id==='phone',dark=phone&&mem.phone==='off';
+  ch.actions=[{action:phone?'phone':'carry',at:0}];
+  const h=hold(ch,id,phone?'handR':'both',phone ? .78 : .83,{until:.62});
+  if(phone){
+    h.state=dark?'off':'lit';
+    if(!dark)Object.assign(h,{stateAt:.39,stateTo:'off'});
+    mem.phone=/\b(away|outside)\b/.test(t)?'away':'off';
+  }
+  const p=tabletop(s,id,phone?'off':null);
+  p.appearAt=h.until;
+  ch.reach=[{limb:'handR',x:620,y:1220,at:.32,until:.74}];
+  then(ch,'idle',.66);feel(ch,'happy',.77);sound(s,'click',h.until);
+  if(/\boutside\b/.test(t))review(s,'Check the destination. This shot shows a table, not an exit.');
+  label(s,'Put it down');
+}
+function screen(s,ch,t,mem){
+  const avoid=stop.test(t)||/\b(only after|before (checking|reading|opening)|stays?|remains?|on the (table|shelf|desk))\b/.test(t);
+  const off=/\b(silen\w*|mut\w*|off|dark|quiet)\b/.test(t);
+  const buzz=/\b(buzz\w*|ring\w*|light\w* up|flash\w*|vibrat\w*|ping\w*|arrives?|interrupt\w*|notification\w*)\b/.test(t);
+  if(put.test(t)&&!stop.test(t))return release(s,ch,'phone',t,mem);
+  if(avoid||buzz||off){
+    const reading=book.test(t)||mem.book&&!mem.closed&&/\b(read\w*|page|message)\b/.test(t);
+    if(reading){
+      seated(s,ch,'sit-read');
+      hold(ch,'open-book','both',1.05,{state:'reading'});
+      mem.book=true;mem.closed=false;
+    }
+    const p=tabletop(s,'phone',mem.phone==='away'?'off':mem.phone||'off');
+    if(off&&!avoid){
+      Object.assign(p,{state:'lit',stateTo:'off',stateAt:.44});sound(s,'click',.44);
+    }else if(buzz&&!off){
+      illuminate(s,p);
+      if(!avoid){
+        then(ch,reading?'sit-alert':'surprised',.45);feel(ch,'surprised',.47);
+        ch.gaze=[...(ch.gaze||[]),{at:.44,x:1,y:.26}];
+      }
+    }
+    mem.phone=p.stateTo||p.state;
+    if(/\b(before|only after)\b/.test(t))review(s,'Review the first action before the phone appears.');
+    if(!reading)label(s,mem.phone==='off'?'Screen off':'Alert');
+    return;
+  }
+  seated(s,ch,'sit-phone');
+  const message=/\b(messages?|text\w*|chat|send\w*|reply|read\w*)\b/.test(t);
+  hold(ch,'phone','handR',.77,{state:'lit',...(message?{stateTo:'message',stateAt:.26}:{})});
+  ch.reach=[{limb:'handR',x:630,y:1215,at:0,until:1}];
+  if(mem.book&&!mem.closed)stage(s,'open-book',432,1372,.96,{state:'reading'});
+  mem.phone=message?'message':'lit';
+  if(/\b(lose|lost|breaks|distract\w*)\b/.test(t))feel(ch,'worried');
+  label(s,message?'Message':'Phone');
+}
+
+function conversation(s,ch,t,mem,gesture){
+  const guest=actor('guest',mem.right,-1,'idle',/\b(quiet|sad|worried|wrong)\b/.test(t)?'worried':'neutral');
+  ch.x=mem.left;
+  s.characters.push(guest);
+  s.camera={from:{x:540,y:1040,zoom:1.03},to:{x:540,y:1070,zoom:1.06}};
+  if(mem.door)stage(s,'door',540,1260,2.68);
+  const both=/\b(both|they|each other|together|two)\b/.test(t);
+  const other=/\b(the other|partner|friend|colleague|neighbor|teammate|classmate)\b/.test(t);
+  const speaking=other?guest:ch,listener=other?ch:guest;
+  if(stop.test(t.split(/\b(?:wave|shake|dance|walk|run|listen)\w*\b/)[0])){
+    review(s,'Check the action the pair should avoid.');
+    return;
+  }
+  if(gesture==='handshake'){
+    ch.x=mem.left=350;guest.x=mem.right=730;
+    for(const c of [ch,guest]){
+      c.actions=[{at:0,action:'handshake'}];
+      feel(c,'happy',.36);
+    }
+    return;
+  }
+  if(gesture==='walk'||gesture==='run'){
+    const aside=/\baside|back away|move back\b/.test(t);
+    const through=mem.door&&/\b(through|past|enter\w*)\b/.test(t);
+    for(const c of both?[ch,guest]:[speaking]){
+      const left=c===ch;
+      const dest=through?both?(left?375:705):(left?490:590):aside?(left?215:865):(left?310:770);
+      if(left&&mem.right-dest<300||!left&&dest-mem.left<300)continue;
+      if(Math.abs(dest-c.x)<25)continue;
+      c.facing=dest>c.x?1:-1;
+      c.actions=[{at:0,action:gesture}];
+      move(c,dest);then(c,'idle',.66);
+      if(left)mem.left=dest;else mem.right=dest;
+    }
+    if(through)review(s,'Check whether the person visibly passes the doorway.');
+    return;
+  }
+  if(gesture==='dance'||both&&['wave','celebrate','clap','bow'].includes(gesture)){
+    for(const c of [ch,guest])c.actions=[{at:0,action:gesture}];
+    return;
+  }
+  const listening=/\b(listen\w*|hear\w*)\b/.test(t);
+  const action=listening?'idle':gesture||'idle';
+  speaking.actions=[{at:0,action}];
+  listener.actions=[{at:0,action:listening?'explain':'idle'}];
+  if(listening||action==='explain'){
+    const recipient=listening?speaking:listener;
+    feel(recipient,'happy',.62);
+    then(recipient,'bow',.72);
+  }else if(action==='wave')then(listener,'wave',.45);
+  else if(!gesture&&!device.test(t))review(s,'Check the interaction between the two people.');
+  if(device.test(t)&&!stop.test(t)){
+    ch.actions=[{at:0,action:'phone'}];
+    hold(ch,'phone','handR',.75,{state:'lit',stateTo:'message',stateAt:.34});
+    sound(s,'ding',.34);feel(guest,'happy',.62);
+  }
+  if(/\b(smile\w*|happy|thank\w*|kind\w*|laugh\w*)\b/.test(t)){
+    feel(ch,'happy',.68);feel(guest,'happy',.76);
+  }
+}
+function object(s,ch,t,id,gesture,mem){
+  const carryable=['box','coffee','key','battery','dumbbell','umbrella','plant'];
+  if(put.test(t)&&carryable.includes(id)&&!stop.test(t))return release(s,ch,id,t,mem);
+  if(id==='coins'){
+    const writing=gesture==='write'||/\b(record|track|log|notebook)\b/.test(t);
+    const pile=/\b(add\w* up|more|every|repeat\w*|sav\w*|accumulat\w*|grows?|again|total)\b/.test(t);
+    if(writing){
+      hold(ch,'open-book','both',.9,{state:'reading'});
+      ch.actions=[{action:'write',at:0}];
+    }else if(pile){
+      stage(s,'coins',535,1210,.86);
+      stage(s,'coins',715,890,.86,{appearAt:.27,yTo:1210,moveAt:.27,moveDur:.28});
+    }
+    stage(s,'coins',pile&&!writing?873:735,writing?1040:pile?1210:1010,pile ? .85 : 1.35,
+      pile&&!writing?{appearAt:.65}:{});
+    label(s,writing?'Record':pile?'Total':'Cost');
+  }else if(id==='laptop'){
+    const closing=/\b(shut|clos\w*|log out|disconnect\w*)\b/.test(t)&&!stop.test(t);
+    stage(s,'laptop',512,1155,1.25);
+    stage(s,'side-table',512,1399,1.3);
+    ch.actions=[{action:'type',at:0}];
+    if(closing){
+      then(ch,'idle',.36);
+      feel(ch,'happy',.65);
+      review(s,'Check the screen change. The laptop stays open.');
+    }
+    label(s,/\b(email\w*|inbox)\b/.test(t)?'Inbox':'Work');
+  }else if(!stop.test(t)&&(id==='dumbbell'||carryable.includes(id)&&motion.test(t))){
+    const single=['key','coffee','umbrella'].includes(id);
+    ch.actions=[{at:0,action:id==='dumbbell'?'lift':single?'phone':'carry'}];
+    if(/\b(carr\w*|across|bring\w*|walk\w*)\b/.test(t))move(ch,565,.8);
+    hold(ch,id,single?'handR':'both',id==='dumbbell'?1.24:.85);
+    if(id==='box'&&/\b(offer\w*|give\w*|pass\w*)\b/.test(t))review(s,'Check who receives the box.');
+  }else{
+    const direction=/\b(left|right|toward\w*)\b/.test(t);
+    stage(s,id,696,1050,1.42,{appearAt:.1,...(direction?{xTo:/\bleft\b/.test(t)?520:825,moveDur:.56,moveAt:.18}:{})});
+    if(id==='clock'&&/\b(ring\w*|alarm\w*)\b/.test(t)){sound(s,'ding',.23);then(ch,'surprised',.31);}
+    if(id==='plant'&&/\b(turn\w*|rotate\w*|lean\w*|grow\w*|bare|direction)\b/.test(t))
+      review(s,'Plant shown. Check orientation or growth.');
+    if(id==='box'&&/\b(pack\w*|inside|into)\b/.test(t))review(s,'Check whether the contents are visible.');
+    if(titles[id])label(s,titles[id]);
+  }
+}
+
+function resolve(t,mem){
+  if(/\b(emails?|inbox)\b/.test(t)&&!/\b(phone|notifications?)\b/.test(t)&&!/\b(schedule|time)\b/.test(t))return 'laptop';
+  if(device.test(t))return 'phone';
+  if(/\b(read|readers?|page|pages?|novels?|book|textbook|chapter|chapters?)\b/.test(t))return 'book';
+  if(money.test(t)&&!/\bpay attention\b/.test(t))return 'coins';
+  if(book.test(t))return 'book';
+  const explicit=itemRules.find(([pattern])=>pattern.test(t));
+  if(explicit&&(!computer.test(t)||!['brain','lightbulb'].includes(explicit[1])))return explicit[1];
+  if(computer.test(t))return 'laptop';
+  if(anaphor.test(t)&&/\b(turn|switch|set|hold|check|open|close|shut|put|pick|take|leave|carry|use|flip|read|charge|lift|drop|keep|grab|raise|look|scan|place|off|away|down)\b/.test(t))return mem.item;
+  if(mem.item==='clock'&&/\b(silence|reset|press|snooze)\b/.test(t))return 'clock';
+  if(mem.book&&/\b(read|line|thread|text|place|ending|chapter|recall)\b/.test(t))return 'book';
+  return null;
+}
+
+export function planScript(lines){
+  const corpus=lines.join(' ').toLowerCase();
+  const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
+  const mem={item:null,book:false,closed:false,phone:null,duo:false,door:false,left:230,right:850};
+  const characters={host:{look:{hair:'spiky',shirt:'blue'}}};
+  const scenes=lines.map((narration,i)=>{
+    const t=narration.toLowerCase();
+    if(pair.test(t)){
+      mem.duo=true;
+      characters.guest={look:{hair:'bun',shirt:'green'}};
+    }
+    if(/\b(doorway|door|entrance|exit)\b/.test(t))mem.door=true;
+    const id=resolve(t,mem);
+    const gesture=gestureRules.find(([re])=>re.test(t))?.[1];
+    const mood=/\b(lost|wrong|worr\w*|crush\w*|missing|difficult|lose)\b/.test(t)?'worried':
+      /\b(smile\w*|happy|enjoy\w*|finish\w*|thank\w*)\b/.test(t)?'happy':
+      /\?|\b(why|think\w*|recall|wonder\w*)\b/.test(t)?'thinking':'neutral';
+    const ch=actor('host',310,1,id?'point':gesture||'think',mood);
+    const s={narration,background:room,transition:i===4?'fade':'cut',props:[],characters:[ch],
+      camera:{from:{x:510,y:1050,zoom:1.06},to:{x:510,y:1090,zoom:1.16}}};
+    if(mem.duo&&!['book','box','laptop','coins'].includes(id)){
+      ch.actions=[{at:0,action:'idle'}];
+      conversation(s,ch,t,mem,gesture);
+      if(id&&id!=='phone'&&!mem.door){
+        stage(s,id,540,820,1.05);
+        review(s,'Check which person should interact with the prop.');
+      }
+    }else if(id==='book')pages(s,ch,t,mem);
+    else if(id==='phone')screen(s,ch,t,mem);
+    else if(id)object(s,ch,t,id,gesture,mem);
+    else{
+      const human=/\b(we|you|i|they|he|she|person|man|woman|child|girl|boy|someone|worker|runner|student)\b/.test(t);
+      const direct=/^(walk|run|wave|dance|stop|clap|bow|smile|pause|point)\b/.test(t);
+      const act=!stop.test(t)&&(human||direct)?gesture:null;
+      ch.actions=[{at:0,action:act||'think'}];
+      ch.x=act==='walk'||act==='run'?275:530;
+      if(act==='walk'||act==='run'){move(ch,752,.78);then(ch,'idle',.85);}
+      if(!act||['think','idle','explain'].includes(act)){
+        review(s,'No matching illustration. Choose an action or add a prop.');
+        if(!act)ch.actions=[{at:0,action:i%2?'explain':'think'}];
+      }
+    }
+    if(mem.duo&&s.characters.length===1){
+      // Preserve cast identity on insert shots. Leave the object in the
+      // space between the actors rather than putting it over the listener.
+      s.camera={from:{x:540,y:1010,zoom:1},to:{x:540,y:1060,zoom:1.025}};
+      ch.x=mem.left=255;
+      if(ch.xTo)ch.xTo=mem.left=375;
+      mem.right=860;
+      const reply=/\b(other|guest|partner|friend)\b/.test(t)&&['wave','point','explain','bow'].includes(gesture);
+      s.characters.push(actor('guest',mem.right,-1,reply?gesture:'idle','thinking'));
+      for(const item of s.props){
+        if(item.id==='chair')item.x=ch.x-35;
+        else if(item.id==='coins'){item.x=410+(item.x-500)*.66;item.scale*=.76;}
+        else item.x=Math.min(item.x,600);
+      }
+      review(s,'Check which person handles this object.');
+    }
+    mem.item=id;
+    return s;
+  });
+  return check({version:1,title:lines[0].slice(0,66),characters,scenes});
+}

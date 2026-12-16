@@ -204,6 +204,13 @@ function rebuildTimeline() {
       const desc=document.createElement('span'),head=document.createElement('small');
       head.textContent=[s.scene.text?.content,s.scene.characters[0]?.actions[0]?.action,s.sceneDur.toFixed(1)+'s'].filter(Boolean).join(' · ');
       desc.append(head,document.createTextNode(s.scene.narration));
+      const note=rawBoard.scenes[i]._review;
+      if(note){
+        const hint=document.createElement('span');
+        hint.className='shot-note';
+        hint.textContent=note;
+        desc.append(hint);
+      }
       li.append(button,desc,edit);
       return li;
     }));
@@ -827,7 +834,10 @@ async function initStudio(){
       const script=$('script').value;
       const board=rawBoard?.scenes.length===5&&script.trim()===lines(rawBoard)?rawBoard:fromScript(script);
       await showBoard(board,'Script');
-      $('message').textContent='Five scenes ready. Use Edit for titles, actions and props.';
+      const review=board.scenes.flatMap((s,i)=>s._review?[i+1]:[]);
+      $('message').textContent=review.length?
+        'Review the visuals in '+(review.length===1?'scene ':'scenes ')+review.join(', ')+'. See the scene list below.':
+        'Five scenes ready. Use Edit for titles, actions and props.';
       if($('voiceSel').value)await synthesizeAll();
       playhead=0;drawAt(0);
     });

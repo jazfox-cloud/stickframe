@@ -50,7 +50,10 @@ export function saveScene(raw,i){
   const previous=settings(scene,slot);
   const v={prop:$('sceneProp').value,placement:$('placement').value,state:$('state').value,stateTo:$('stateTo').value,
     stateAt:Number($('stateAt').value),release:Number($('release').value)};
-  if(JSON.stringify(previous)!==JSON.stringify(v))setProp(s,slot,v);
+  const propChanged=JSON.stringify(previous)!==JSON.stringify(v);
+  if(propChanged)setProp(s,slot,v);
   if($('sceneAction').value)changePose(s,$('sceneAction').value);
+  if(propChanged||$('sceneAction').value)delete s._review;
+  else if(scene.narration!==s.narration)s._review='Spoken line changed. Check the existing illustration.';
   return check(revised);
 }

@@ -13,7 +13,7 @@ await put('samples/focus/storyboard-focus.json','focus.json');
 const deps='preview/node_modules/';
 await put(deps+'kokoro-js/dist/kokoro.web.js','kokoro.web.js');
 await put(deps+'kokoro-js/LICENSE','kokoro-LICENSE.txt');
-for (const name of ['director.mjs','editor.mjs','speech.mjs','speech-worker.mjs','scenes.mjs'])await put('preview/'+name,name);
+for (const name of ['plan.mjs','director.mjs','editor.mjs','speech.mjs','speech-worker.mjs','scenes.mjs'])await put('preview/'+name,name);
 await put(deps+'mediabunny/dist/bundles/mediabunny.min.mjs','mediabunny.mjs');
 await put(deps+'mediabunny/LICENSE','mediabunny-LICENSE.txt');
 for(const name of ['patrick-hand','caveat','noto-sans']){

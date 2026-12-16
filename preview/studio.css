@@ -7,3 +7,5 @@ dialog input{display:block;padding:8px;border:1px solid #ccd5c8;border-radius:8p
   dialog .options label:has(#sceneAction,#slot,#sceneProp,#placement){grid-column:1/-1}
   dialog .options{gap:8px}
 }
+
+.shot-note{display:block;color:#84410f;background:#fff1d6;font-size:13px;padding:5px 8px;border-radius:6px;margin-top:6px}
