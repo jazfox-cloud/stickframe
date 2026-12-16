@@ -24,6 +24,7 @@ export const DIAGRAMS = [
   'bar-chart', 'donut', 'balance-scale', 'timeline',
   'callout', 'thought-bubble', 'arrow-flow',
   // V2 visual-metaphor primitives (generic, storyboard-driven):
+  'change',          // qualitative motion, no measured axis
   'name-link',       // name tag binds to a distinctive feature with a drawn link
   'attention-split', // qualitative attention/energy split, no fake numbers
 ];
@@ -1213,6 +1214,43 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
   ctx.translate(0, yOff);
 
   switch (type) {
+    case 'change': {
+      // Dashed outlines mark the initial state. Keep the full motion
+      // within layout's fixed envelope, including the largest stroke.
+      const mode=el.change;
+      const u=clamp((progress-.28)/.68,0,1);
+      const f=u*u*(3-2*u);
+      const ghost=(x,y,w,h)=>{
+        ctx.save();ctx.setLineDash([12,14]);ctx.strokeStyle=theme.inkSoft;
+        ctx.lineWidth=5;roundRectPath(ctx,x,y,w,h,Math.min(w,h)/2);ctx.stroke();ctx.restore();
+      };
+      const arrow=(x,y,dx,dy)=>{
+        ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(dy,dx));
+        ctx.lineWidth=9;ctx.strokeStyle=theme.ink;
+        L(-30,0,30,0,21);PA([[6,-22],[30,0],[6,22]],22);ctx.restore();
+      };
+      if(mode==='extend'||mode==='shrink'){
+        const grow=mode==='extend',start=grow?178:516,end=grow?516:178;
+        const width=lerp(start,end,f);
+        ghost(-264,-38,start,76);
+        B(-264,-38,width,76,38,P.blue,1);
+        arrow(width-264,-94,grow?1:-1,0);
+      }else if(mode==='closer'||mode==='apart'){
+        const spread=mode==='apart',start=spread?68:238;
+        const x=lerp(start,spread?238:68,f);
+        for(const k of [-1,1]){
+          ghost(k*start-42,-42,84,84);
+          BL(k*x,0,42,42,k<0?P.blue:P.orange,10+k);
+          arrow(k*x,-94,spread?k:-k,0);
+        }
+      }else{
+        const start=mode==='rise'?96:-96,y=lerp(start,-start,f);
+        ghost(-40,start-40,80,80);
+        BL(0,y,40,40,P.orange,3);
+        arrow(110,0,0,-start);
+      }
+      break;
+    }
     case 'bar-chart': {
       const n = Math.max(items.length, 1);
       const maxV = Math.max(...items.map((d) => Math.abs(d.value) || 0), 1);

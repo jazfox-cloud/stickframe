@@ -21,6 +21,8 @@ function configure(v){
 export function openScene(scene,i){
   $('editTitle').textContent='Edit scene '+(i+1);
   $('sceneTitle').value=scene.text?.content||'';
+  show('keepDiagram',!!scene.diagram);
+  $('keepDiagram').value='keep';
   const actor=scene.characters?.[0], objects=slots(scene);
   choose('sceneAction',[['','Keep '+(actor?.actions||[]).map(a=>a.action).join(' → ')],...options(actions)],'');
   $('sceneAction').disabled=!actor;
@@ -45,6 +47,10 @@ export function saveScene(raw,i){
     if(title&&(!/[a-z]/i.test(title)||/[0-9%<>]|\bpercent\b/i.test(title)))throw Error('Use an English heading without numbers.');
     if(title)s.text={position:'top',appearAt:.09,...s.text,content:title};
     else delete s.text;
+  }
+  if(scene.diagram&&$('keepDiagram').value==='remove'){
+    delete s.diagram;
+    s._review='Diagram removed. Check the illustration.';
   }
   const slot=Number($('slot').value);
   const previous=settings(scene,slot);

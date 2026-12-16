@@ -185,6 +185,9 @@ export function validateStoryboard(sb, catalogs) {
     const diagram = isPlainObject(sc.diagram) ? sc.diagram : null;
     if (diagram && catalogs && !catalogs.diagrams.includes(diagram.type))
       err(`${at}.diagram.type "${diagram.type}" unknown (have: ${catalogs.diagrams.join(', ')})`);
+    if (diagram?.type === 'change' && (!['extend','shrink','closer','apart','rise','fall'].includes(diagram.change) ||
+        diagram.qualitative !== true || diagram.items?.length))
+      err(at + '.diagram.change requires a known qualitative direction without data');
     if (diagram?.items !== undefined && !Array.isArray(diagram.items))
       err(`${at}.diagram.items must be an array, got ${typeName(diagram.items)}`);
     if (sc.text !== undefined && sc.text !== null && !isPlainObject(sc.text))

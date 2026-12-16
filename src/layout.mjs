@@ -247,6 +247,9 @@ function diagramLocal(el, measure, anchorLocal) {
   const part = (x, y, w, h) => parts.push({ x, y: y + yOff, w, h });
 
   switch (el.type) {
+    case 'change':
+      part(-308, -152, 616, 304);
+      break;
     case 'bar-chart': {
       const n = Math.max(items.length, 1);
       const maxV = Math.max(...items.map((d) => Math.abs(d.value) || 0), 1);
