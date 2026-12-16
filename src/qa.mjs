@@ -36,8 +36,8 @@
 //   label instead of shrinking it further.
 
 import { W, H } from './drawutil.mjs';
-import { SAFE_RECT, computeLayout } from './layout.mjs';
-import { prepareScene, captionLayout, CAPTION_ZONE } from './renderer.mjs';
+import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt } from './layout.mjs';
+import { prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, DEFAULT_RELEASE_DUR } from './renderer.mjs';
 import { buildCues } from './subtitles.mjs';
 
 const CHECK_IDS = [
@@ -49,6 +49,11 @@ const CHECK_IDS = [
   'camera-composition',
   'caption-region',
   'key-action-frame',
+  'caption-occlusion',
+  'supporting-frame',
+  'held-prop-frame',
+  'held-prop-caption',
+  'handoff-continuity',
 ];
 
 const right = (r) => r.x + r.w;
@@ -114,15 +119,42 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     const prep = prepareScene(scene, sceneDurs[sceneIdx] ?? 4.6, prevEndPoses);
     prevEndPoses = prep.endPoses;
     const primaryId = scene.camera?.follow ?? prep.chars[0]?.id ?? null;
-    const sampleFracs = [...new Set([...baseFracs, ...keyFracsFor(scene)])]
+    const dur = sceneDurs[sceneIdx] ?? 4.6;
+    const fps = opts.fps ?? 30;
+    const frameFrac = 1 / Math.max(1, fps * dur);
+    // Hold event frames: pickup, state switch, release start, let-go —
+    // sampled one real frame before / at / after each event so a prop
+    // that flashes, duplicates or teleports at the handoff is caught.
+    const eventFracs = [];
+    for (const ch of prep.chars) {
+      for (const h of holdEntriesOf(ch)) {
+        const events = [h.at ?? 0];
+        if (h.stateAt != null) events.push(h.stateAt);
+        if (h.until != null) {
+          events.push(h.until);
+          if (h.release) events.push(h.until - (h.releaseDur ?? DEFAULT_RELEASE_DUR));
+        }
+        for (const e of events)
+          for (const d of [-frameFrac, 0, frameFrac])
+            eventFracs.push(Math.round(Math.min(0.999, Math.max(0, e + d)) * 10000) / 10000);
+      }
+    }
+    const sampleFracs = [...new Set([...baseFracs, ...keyFracsFor(scene), ...eventFracs])]
       .sort((a, b) => a - b);
     const keyFracSet = new Set(keyFracsFor(scene));
 
     // ---- caption-region (actual rendered caption block) ----
     const captionMeasure = opts.captionMeasure ?? opts.measure ??
       ((text, size) => 0.5 * size * String(text).length);
+    const captionBackdrops = [];
+    const captionCues = [];
+    // held-prop caption occlusion instances, judged by total occluded
+    // time after sampling (brief pass-behind is normal staging)
+    const heldCaptionHits = new Map();
     for (const cue of buildCues(scene.narration ?? '', sceneDurs[sceneIdx] ?? 4.6)) {
       const cap = captionLayout(cue, captionMeasure);
+      captionBackdrops.push(cap.backdrop);
+      captionCues.push({ backdrop: cap.backdrop, start: cue.start, end: cue.end, text: cue.text });
       const over = overflowPx(cap.backdrop, CAPTION_ZONE);
       if (over > 1 || cap.lines.length > 3) {
         fail('caption-region', sceneIdx,
@@ -249,6 +281,115 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         }
       }
 
+      // ---- caption-occlusion: subtitle backdrop must not cover props
+      // or diagrams (captions draw above everything, so overlap hides
+      // the prop the viewer is meant to watch). Held props ride at
+      // lap/hand height by staging convention; scene props and the
+      // diagram bbox are measured exactly.
+      for (const backdrop of captionBackdrops) {
+        for (const p of layout.props) {
+          if (!p.appeared) continue;
+          const area = intersectArea(backdrop, p.bbox);
+          const ratio = area / (p.bbox.w * p.bbox.h);
+          // furniture legs behind the caption are normal staging;
+          // occlusion matters when the caption covers the prop's
+          // center (the part the viewer reads)
+          const centerCovered = backdrop.y < p.bbox.y + p.bbox.h / 2;
+          if (ratio > 0.12 && centerCovered) {
+            fail('caption-occlusion', sceneIdx, frac, `prop:${p.id}`, ratio * 1000,
+              `caption backdrop ${describeRect(backdrop)} covers ${fmt(ratio * 100)}% of prop "${p.id}" bbox ${describeRect(p.bbox)} (>12%) — move the prop above the caption zone`);
+          }
+        }
+        if (layout.diagram) {
+          const area = intersectArea(backdrop, layout.diagram.bbox);
+          const ratio = area / (layout.diagram.bbox.w * layout.diagram.bbox.h);
+          if (ratio > 0.12) {
+            fail('caption-occlusion', sceneIdx, frac, `diagram:${layout.diagram.type}`, ratio * 1000,
+              `caption backdrop ${describeRect(backdrop)} covers ${fmt(ratio * 100)}% of diagram "${layout.diagram.type}" bbox ${describeRect(layout.diagram.bbox)} (>12%)`);
+          }
+        }
+      }
+
+      // ---- supporting-frame: a supporting character half-in/half-out
+      // of a wide/medium shot reads as an accident. Fully out is a
+      // deliberate framing choice; close-up/face/thought shots frame
+      // the primary on purpose, so secondaries are exempt there.
+      const shot = scene.camera?.shot ?? null;
+      if (!['close-up', 'face', 'thought'].includes(shot)) {
+        for (const ch of layout.chars) {
+          if (ch.id === primaryId) continue;
+          const frame = { x: 0, y: 0, w: W, h: H };
+          const vis = intersectArea(ch.bbox, frame) / (ch.bbox.w * ch.bbox.h);
+          const headOut = ch.head.x < 0 || ch.head.x > W || ch.head.y < 0 || ch.head.y > H;
+          if (vis > 0.03 && vis < 0.97 && (headOut || vis < 0.75)) {
+            fail('supporting-frame', sceneIdx, frac, `char:${ch.id}`,
+              (1 - vis) * 1000,
+              `supporting character "${ch.id}" is ${fmt(vis * 100)}% in frame with head at (${fmt(ch.head.x)},${fmt(ch.head.y)}) in a ${shot ?? 'raw'} shot — stage fully in or fully out`);
+          }
+        }
+      }
+
+      // ---- held props: real palm geometry (renderer-shared), camera
+      // projection, caption geometry. No safe-area widening: held
+      // props answer to the same SAFE_RECT as static props.
+      {
+        const cam = cameraAt(prep, frac);
+        const toScreen = (wx, wy) => ({
+          x: W / 2 + (wx - cam.x) * cam.zoom,
+          y: H / 2 + (wy - cam.y) * cam.zoom,
+        });
+        const frame = { x: 0, y: 0, w: W, h: H };
+        const activeCue = captionCues.find((c) => frac * dur >= c.start && frac * dur < c.end) ?? null;
+        for (const ch of prep.chars) {
+          const charLayout = layout.chars.find((c) => c.id === ch.id);
+          const charVis = charLayout
+            ? intersectArea(charLayout.bbox, frame) / (charLayout.bbox.w * charLayout.bbox.h) : 1;
+          // Expected exit: character deliberately walks out of frame
+          // (xTo beyond the stage) — held props leave with them.
+          const expectedExit = ch.xTo !== null && ch.xTo !== undefined &&
+            (ch.xTo < 60 || ch.xTo > W - 60) && charLayout &&
+            (charVis < 0.4 || charLayout.head.x > W * 0.92 || charLayout.head.x < W * 0.08);
+          for (const hp of heldPropsAt(prep, ch, frac)) {
+            const ext = PROP_EXTENTS[hp.h.id] ?? { hx: 100, hy: 100 };
+            const c = toScreen(hp.x, hp.y);
+            const bbox = {
+              x: c.x - ext.hx * hp.scale * cam.zoom,
+              y: c.y - ext.hy * hp.scale * cam.zoom,
+              w: ext.hx * 2 * hp.scale * cam.zoom,
+              h: ext.hy * 2 * hp.scale * cam.zoom,
+            };
+            const subject = `${ch.id}:${hp.identity}`;
+            if (hp.phase !== 'released' && !expectedExit) {
+              const over = overflowPx(bbox, SAFE_RECT);
+              if (over > 1) {
+                const visPct = Math.round(intersectArea(bbox, frame) / (bbox.w * bbox.h) * 100);
+                fail('held-prop-frame', sceneIdx, frac, subject, over,
+                  `scene ${sceneIdx} character "${ch.id}" held prop "${hp.identity}" (${hp.phase}, grip ${hp.grip}) at frac ${frac.toFixed(3)} projects to bbox ${describeRect(bbox)}, ${fmt(over)}px outside safe area ${describeRect(SAFE_RECT)}; visible range ${visPct}% of prop in frame [0,0..${W},${H}]`);
+              }
+              if (activeCue) {
+                const area = intersectArea(activeCue.backdrop, bbox);
+                const ratio = area / (bbox.w * bbox.h);
+                const centerCovered = activeCue.backdrop.y < bbox.y + bbox.h / 2 &&
+                  activeCue.backdrop.y + activeCue.backdrop.h > bbox.y + bbox.h / 2;
+                if (ratio > 0.12 && centerCovered) {
+                  const hits = heldCaptionHits.get(subject) ?? [];
+                  hits.push({ frac, ratio, bbox, backdrop: activeCue.backdrop });
+                  heldCaptionHits.set(subject, hits);
+                }
+              }
+            }
+            if (hp.phase === 'released') {
+              const over = overflowPx(bbox, SAFE_RECT);
+              if (over > 1) {
+                const visPct = Math.round(intersectArea(bbox, frame) / (bbox.w * bbox.h) * 100);
+                fail('held-prop-frame', sceneIdx, frac, `${subject}:released`, over,
+                  `scene ${sceneIdx} character "${ch.id}" released prop "${hp.identity}" rests at bbox ${describeRect(bbox)}, ${fmt(over)}px outside safe area; visible range ${visPct}% — the set-down result must be readable in frame`);
+              }
+            }
+          }
+        }
+      }
+
       // ---- key-action-frame: acting characters framed at action beats ----
       if (keyFracSet.has(frac)) {
         for (const ch of layout.chars) {
@@ -258,6 +399,56 @@ export function qaStoryboard(sbNormalized, opts = {}) {
             fail('key-action-frame', sceneIdx, frac, `head:${ch.id}`, over,
               `at key action frame frac ${frac}, primary character "${ch.id}" head (${fmt(ch.head.x)},${fmt(ch.head.y)}) is ${fmt(over)}px outside the frame`);
           }
+        }
+      }
+    }
+
+    // ---- held-prop-caption verdict: sustained occlusion fails;
+    // a brief pass behind the caption (<0.3s of sampled time) is
+    // normal staging and passes.
+    for (const [subject, hits] of heldCaptionHits) {
+      const fracs = [...new Set(hits.map((h) => h.frac))].sort((a, b) => a - b);
+      const spanSec = fracs.length > 1 ? (fracs[fracs.length - 1] - fracs[0]) * dur : 0;
+      const worst = hits.reduce((a, b) => (b.ratio > a.ratio ? b : a));
+      if (spanSec >= 0.3) {
+        fail('held-prop-caption', sceneIdx, worst.frac, subject, worst.ratio * 1000,
+          `caption backdrop ${describeRect(worst.backdrop)} covers the center of held prop "${subject}" (${fmt(worst.ratio * 100)}% of bbox ${describeRect(worst.bbox)}) for ~${spanSec.toFixed(2)}s of sampled time — key held content must stay clear of captions`);
+      }
+    }
+
+    // ---- handoff-continuity: release must not teleport, vanish or
+    // duplicate. Compare the last releasing frame (until - 1 frame)
+    // with the first released frame (until): same identity, nearby
+    // position, similar size. A scene prop with the same identity
+    // visible across the let-go duplicates the released prop.
+    for (const ch of prep.chars) {
+      for (const h of holdEntriesOf(ch)) {
+        if (!h.release || h.until == null) continue;
+        const identity = h.identity;
+        const before = heldPropsAt(prep, ch, Math.max(0, h.until - frameFrac))
+          .find((hp) => hp.identity === identity);
+        const after = heldPropsAt(prep, ch, Math.min(0.999, h.until))
+          .find((hp) => hp.identity === identity);
+        if (!before || !after || after.phase !== 'released') {
+          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}`, 1000,
+            `scene ${sceneIdx} character "${ch.id}" prop "${identity}" disappears at let-go frac ${h.until} (before: ${before?.phase ?? 'absent'}, after: ${after?.phase ?? 'absent'})`);
+          continue;
+        }
+        const dist = Math.hypot(after.x - before.x, after.y - before.y);
+        if (dist > 140) {
+          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}`, dist,
+            `scene ${sceneIdx} character "${ch.id}" prop "${identity}" teleports ${fmt(dist)}px at let-go frac ${h.until}: hand carried it to (${fmt(before.x)},${fmt(before.y)}) but it rests at (${fmt(after.x)},${fmt(after.y)}) — release point must be where the hand actually goes`);
+        }
+        const sizeRatio = after.scale / Math.max(0.01, before.scale);
+        if (sizeRatio < 0.55 || sizeRatio > 1.8) {
+          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:size`, Math.abs(Math.log(sizeRatio)) * 1000,
+            `scene ${sceneIdx} prop "${identity}" changes size ${sizeRatio.toFixed(2)}x at let-go (held scale ${before.scale.toFixed(2)} -> released ${after.scale.toFixed(2)}) — identity must stay traceable`);
+        }
+        for (const p of scene.props ?? []) {
+          const pIdentity = p.instance ?? p.id;
+          if (pIdentity !== identity) continue;
+          fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:duplicate`, 900,
+            `scene ${sceneIdx} prop "${identity}" is both released by "${ch.id}" at frac ${h.until} and staged as a scene prop (appearAt ${p.appearAt ?? 0}) — one item must exist once; drop the scene prop, the release draws it`);
         }
       }
     }

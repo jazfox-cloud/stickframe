@@ -1,0 +1,11 @@
+{ "version": 1, "title": "repro supporting-frame",
+  "_handWritten": "Regression repro: supporting character half out of a wide shot. QA supporting-frame must FAIL.",
+  "characters": { "a": { "look": { "hair": "bun", "shirt": "green" } },
+                  "b": { "look": { "hair": "cap", "shirt": "blue" } } },
+  "scenes": [{ "narration": "A friend drifts halfway out of frame.",
+    "background": "room", "camera": { "shot": "wide" },
+    "characters": [
+      { "id": "a", "x": 430, "facing": 1, "actions": [{ "action": "explain", "at": 0 }],
+        "expressions": [{ "expression": "happy", "at": 0 }] },
+      { "id": "b", "x": 1100, "facing": -1, "actions": [{ "action": "idle", "at": 0 }],
+        "expressions": [{ "expression": "neutral", "at": 0 }] }] }] }

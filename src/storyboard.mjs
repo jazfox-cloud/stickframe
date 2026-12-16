@@ -46,6 +46,16 @@ export const REACH_LIMBS = ['handR', 'handL', 'footR', 'footL'];
 export const CAMERA_SHOTS = ['wide', 'medium', 'close-up', 'face', 'thought'];
 export const HAIR_STYLES = ['none', 'cap', 'bun', 'spiky', 'mohawk'];
 export const SHIRT_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'brown'];
+// Prop state variants (DSL contract; library.mjs draws exactly these).
+// A prop absent from this map has NO state variants: setting state /
+// stateTo on it is a validation error, not a silent no-op.
+export const PROP_STATES = {
+  'phone': ['off', 'lit', 'message'],
+  'open-book': ['reading', 'lost', 'page-turn', 'done'],
+};
+// Props held with both hands when grip is omitted (renderer mirrors this).
+export const TWO_HAND_PROPS = ['box', 'book', 'open-book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery'];
+export const HOLD_GRIPS = ['both', 'handR', 'handL'];
 const X_KEYWORDS = { left: 300, center: 540, right: 780 };
 
 export class StoryboardError extends Error {}
@@ -197,9 +207,79 @@ export function validateStoryboard(sb, catalogs) {
       if (sc[field] !== undefined && !Array.isArray(sc[field]))
         err(`${at}.${field} must be an array, got ${typeName(sc[field])}`);
     }
+    // ---- numeric / state helpers (raw JSON stage: wrong types and
+    // out-of-range values are repair-feeding errors here, never NaNs
+    // that render as invisible props) ----
+    const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+    const fracField = (what, v, required = false) => {
+      if (v === undefined || v === null) {
+        if (required) err(`${what} is required (scene fraction 0..1)`);
+        return null;
+      }
+      if (!isNum(v)) { err(`${what} must be a number 0..1, got ${JSON.stringify(v)} (${typeName(v)})`); return null; }
+      if (v < 0 || v > 1) { err(`${what}=${v} outside 0..1`); return null; }
+      return v;
+    };
+    const scaleField = (what, v, max = 4) => {
+      if (v === undefined || v === null) return null;
+      if (!isNum(v) || v <= 0 || v > max) { err(`${what} must be a number in (0, ${max}], got ${JSON.stringify(v)}`); return null; }
+      return v;
+    };
+    const coordField = (what, v, { keywords = false } = {}) => {
+      if (v === undefined || v === null) return null;
+      if (keywords && typeof v === 'string' && v in X_KEYWORDS) return v;
+      if (!isNum(v)) { err(`${what} must be a finite number${keywords ? ' or left|center|right' : ''}, got ${JSON.stringify(v)} (${typeName(v)})`); return null; }
+      return v;
+    };
+    // state/stateTo/stateAt for one prop instance. window = [from, to)
+    // the interval in which a switch is visible (hold interval for held
+    // props, [appearAt, 1] for scene props).
+    const checkPropState = (what, propId, o, winFrom, winTo) => {
+      const states = PROP_STATES[propId] ?? null;
+      for (const f of ['state', 'stateTo']) {
+        if (o[f] === undefined || o[f] === null) continue;
+        if (!states) err(`${what} ${f} "${o[f]}" invalid: prop "${propId}" has no state variants (only ${Object.keys(PROP_STATES).join(', ')} do) — remove ${f}`);
+        else if (!states.includes(o[f])) err(`${what} ${f} "${o[f]}" invalid for prop "${propId}" (have: ${states.join('|')})`);
+      }
+      const stateAt = fracField(`${what} stateAt`, o.stateAt);
+      if (o.stateTo != null && o.stateAt == null)
+        err(`${what} stateTo "${o.stateTo}" requires stateAt (scene fraction when the switch happens)`);
+      if (o.stateAt != null && o.stateTo == null)
+        err(`${what} stateAt=${o.stateAt} without stateTo has no effect — add stateTo or remove stateAt`);
+      if (stateAt !== null && winFrom !== null && stateAt < winFrom)
+        err(`${what} stateAt=${stateAt} is before it appears/is picked up at ${winFrom} — the switch would never be seen`);
+      if (stateAt !== null && winTo !== null && stateAt >= winTo)
+        err(`${what} stateAt=${stateAt} is at/after the hold ends (until=${winTo}) — a state switch after release is never visible; move stateAt before until or use release.state`);
+      return stateAt;
+    };
+    const checkGripOffset = (what, off) => {
+      if (off === undefined || off === null) return;
+      if (!isPlainObject(off)) { err(`${what} gripOffset must be an object {dx, dy}, got ${typeName(off)}`); return; }
+      for (const f of ['dx', 'dy']) {
+        if (off[f] === undefined || off[f] === null) continue;
+        // Type only: large-but-finite offsets are a geometry problem
+        // for QA (actual projected position), not a schema error.
+        if (!isNum(off[f]) || Math.abs(off[f]) > 4000)
+          err(`${what} gripOffset.${f} must be a finite number, got ${JSON.stringify(off[f])}`);
+      }
+    };
+
     for (const p of Array.isArray(sc.props) ? sc.props : []) {
       if (!isPlainObject(p)) { err(`${at}.props entries must be objects, got ${typeName(p)}`); continue; }
       if (catalogs && !catalogs.props.includes(p.id)) err(`${at}.props id "${p.id}" unknown (have: ${catalogs.props.join(', ')})`);
+      const what = `${at}.props "${p.id}"`;
+      coordField(`${what} x`, p.x, { keywords: true });
+      coordField(`${what} y`, p.y);
+      coordField(`${what} xTo`, p.xTo, { keywords: true });
+      coordField(`${what} yTo`, p.yTo);
+      scaleField(`${what} scale`, p.scale);
+      const appearAt = fracField(`${what} appearAt`, p.appearAt) ?? 0;
+      fracField(`${what} moveAt`, p.moveAt);
+      if (p.moveDur !== undefined && p.moveDur !== null && (!isNum(p.moveDur) || p.moveDur <= 0 || p.moveDur > 1))
+        err(`${what} moveDur must be a number in (0, 1], got ${JSON.stringify(p.moveDur)}`);
+      if (p.instance !== undefined && p.instance !== null && typeof p.instance !== 'string')
+        err(`${what} instance must be a string id distinguishing same-type items`);
+      checkPropState(what, p.id, p, appearAt, 1.0001);
     }
     for (const ch of Array.isArray(sc.characters) ? sc.characters : []) {
       if (!isPlainObject(ch)) { err(`${at}.characters entries must be objects, got ${typeName(ch)}`); continue; }
@@ -217,12 +297,109 @@ export function validateStoryboard(sb, catalogs) {
         if (!isPlainObject(e)) { err(`${at} character "${ch.id}" expressions entries must be objects`); continue; }
         if (!EXPRESSIONS.includes(e.expression)) err(`${at} character "${ch.id}" expression "${e.expression}" unknown (have: ${EXPRESSIONS.join(', ')})`);
       }
-      if (ch.hold && catalogs && !catalogs.props.includes(ch.hold)) err(`${at} character "${ch.id}" hold "${ch.hold}" unknown prop`);
+      // ---- held props: legacy `hold` + holds[] share one occupancy
+      // model. Identity = instance ?? id, so two distinct same-type
+      // items (phone#a, phone#b) are never conflated, while the same
+      // item held twice at once is a duplication error.
+      const holdEntries = [];
+      const addHold = (what, h, legacy = false) => {
+        if (catalogs && !catalogs.props.includes(h.id)) err(`${what} id "${h.id}" unknown prop`);
+        const atF = fracField(`${what} at`, h.at) ?? 0;
+        const untilF = fracField(`${what} until`, h.until);
+        if (untilF !== null && untilF <= atF)
+          err(`${what} hold interval at=${atF} until=${untilF} is reversed/empty — until must be after at (omit until to hold to scene end)`);
+        if (h.grip !== undefined && h.grip !== null && !HOLD_GRIPS.includes(h.grip))
+          err(`${what} grip "${h.grip}" must be both|handR|handL`);
+        scaleField(`${what} scale`, h.scale, 3);
+        checkGripOffset(what, h.gripOffset);
+        checkPropState(what, h.id, h, atF, untilF ?? 1.0001);
+        if (h.instance !== undefined && h.instance !== null && typeof h.instance !== 'string')
+          err(`${what} instance must be a string id distinguishing same-type items`);
+        // release: continuous hand-to-set-down handoff (see docs).
+        if (h.release !== undefined && h.release !== null) {
+          if (legacy) err(`${what} release is only supported on holds[] entries, not legacy hold`);
+          if (!isPlainObject(h.release)) err(`${what} release must be an object {x, y, scale?, state?, surface?}, got ${typeName(h.release)}`);
+          else {
+            coordField(`${what} release.x`, h.release.x);
+            coordField(`${what} release.y`, h.release.y);
+            if (h.release.x == null || h.release.y == null)
+              err(`${what} release requires x and y (set-down point in design px)`);
+            scaleField(`${what} release.scale`, h.release.scale, 3);
+            if (h.release.state != null) {
+              const states = PROP_STATES[h.id] ?? null;
+              if (!states || !states.includes(h.release.state))
+                err(`${what} release.state "${h.release.state}" invalid for prop "${h.id}"${states ? ` (have: ${states.join('|')})` : ' (no state variants)'}`);
+            }
+            if (h.release.surface !== undefined && typeof h.release.surface !== 'string')
+              err(`${what} release.surface must be a string label (e.g. "side-table")`);
+            if (untilF === null)
+              err(`${what} release requires until (the scene fraction the hand lets go, < 1)`);
+            else if (untilF >= 1)
+              err(`${what} release until=${untilF} leaves no time to see the set-down result — use until < 1`);
+          }
+          const rd = fracField(`${what} releaseDur`, h.releaseDur);
+          if (rd !== null && (rd <= 0 || rd > 0.5))
+            err(`${what} releaseDur=${rd} outside (0, 0.5]`);
+          if (rd !== null && untilF !== null && rd > untilF - atF)
+            err(`${what} releaseDur=${rd} longer than the hold interval ${atF}..${untilF}`);
+        } else if (h.releaseDur !== undefined && h.releaseDur !== null) {
+          err(`${what} releaseDur without release has no effect — add release {x, y} or remove releaseDur`);
+        }
+        const grip = h.grip ?? (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
+        holdEntries.push({
+          what, id: h.id, identity: h.instance ?? h.id,
+          at: atF, until: untilF ?? 1, grip,
+          hands: grip === 'both' ? ['handL', 'handR'] : [grip],
+        });
+      };
+      if (ch.hold) {
+        addHold(`${at} character "${ch.id}" legacy hold "${ch.hold}"`, {
+          id: ch.hold, at: ch.holdAt ?? 0, until: ch.holdUntil ?? null,
+          grip: ch.holdGrip?.grip ?? null, scale: ch.holdScale ?? null,
+          state: ch.holdState ?? null, stateTo: ch.holdStateTo ?? null,
+          stateAt: ch.holdStateAt ?? null,
+          gripOffset: isPlainObject(ch.holdGrip) ? ch.holdGrip : null,
+        }, true);
+      }
+      if (ch.holds !== undefined && !Array.isArray(ch.holds))
+        err(`${at} character "${ch.id}" holds must be an array, got ${typeName(ch.holds)}`);
+      for (const h of Array.isArray(ch.holds) ? ch.holds : []) {
+        if (!isPlainObject(h)) { err(`${at} character "${ch.id}" holds entries must be objects`); continue; }
+        addHold(`${at} character "${ch.id}" holds "${h.instance ?? h.id}"`, h);
+      }
+      // Same-hand conflicts + same-item duplication over overlapping
+      // intervals [at, until). Touching intervals (until == next at)
+      // are a clean handoff, not a conflict.
+      for (let a = 0; a < holdEntries.length; a++) {
+        for (let b = a + 1; b < holdEntries.length; b++) {
+          const A = holdEntries[a], B = holdEntries[b];
+          if (!(A.at < B.until && B.at < A.until)) continue;
+          if (A.identity === B.identity) {
+            err(`${at} character "${ch.id}" holds the same item "${A.identity}" twice at once (${A.at}..${A.until} and ${B.at}..${B.until}) — one item, one hold; use grip:"both" for two hands, or distinct instance ids for two ${A.id} items`);
+            continue;
+          }
+          const shared = A.hands.filter((hand) => B.hands.includes(hand));
+          if (shared.length)
+            err(`${at} character "${ch.id}" ${shared.join('+')} double-booked: "${A.identity}" (${A.at}..${A.until}, grip ${A.grip}) overlaps "${B.identity}" (${B.at}..${B.until}, grip ${B.grip}) — a hand holds one item at a time; stagger at/until or use the other hand`);
+        }
+      }
       if (ch.facing !== undefined && ![1, -1].includes(ch.facing)) err(`${at} character "${ch.id}" facing must be 1 or -1`);
+      coordField(`${at} character "${ch.id}" x`, ch.x, { keywords: true });
+      coordField(`${at} character "${ch.id}" xTo`, ch.xTo, { keywords: true });
+      coordField(`${at} character "${ch.id}" y`, ch.y);
+      scaleField(`${at} character "${ch.id}" scale`, ch.scale, 3);
+      fracField(`${at} character "${ch.id}" xMoveAt`, ch.xMoveAt);
+      if (ch.xMoveDur !== undefined && ch.xMoveDur !== null && (!isNum(ch.xMoveDur) || ch.xMoveDur <= 0 || ch.xMoveDur > 1))
+        err(`${at} character "${ch.id}" xMoveDur must be a number in (0, 1], got ${JSON.stringify(ch.xMoveDur)}`);
       for (const r of Array.isArray(ch.reach) ? ch.reach : []) {
         if (!isPlainObject(r)) { err(`${at} character "${ch.id}" reach entries must be objects`); continue; }
         if (!REACH_LIMBS.includes(r.limb)) err(`${at} character "${ch.id}" reach limb "${r.limb}" not in ${REACH_LIMBS}`);
-        if (!(r.at >= 0 && r.at <= 1)) err(`${at} character "${ch.id}" reach at=${r.at} outside 0..1`);
+        const rAt = fracField(`${at} character "${ch.id}" reach at`, r.at) ?? 0;
+        const rUntil = fracField(`${at} character "${ch.id}" reach until`, r.until);
+        if (rUntil !== null && rUntil < rAt)
+          err(`${at} character "${ch.id}" reach interval at=${rAt} until=${rUntil} is reversed`);
+        coordField(`${at} character "${ch.id}" reach x`, r.x, { keywords: true });
+        coordField(`${at} character "${ch.id}" reach y`, r.y);
       }
     }
     for (const fx of Array.isArray(sc.sfx) ? sc.sfx : []) {
@@ -243,6 +420,24 @@ export function validateStoryboard(sb, catalogs) {
 
     if (diagram) {
       const d = diagram;
+      // Item caps mirror drawDiagram's slice() limits: over-limit items
+      // would be silently dropped on screen, so reject at validation
+      // (repair loop can then shorten) instead of losing content.
+      const ITEM_LIMITS = { 'bar-chart': 5, 'donut': 4, 'timeline': 5,
+        'arrow-flow': 4, 'attention-split': 2 };
+      const limit = ITEM_LIMITS[d.type];
+      if (limit && Array.isArray(d.items) && d.items.length > limit)
+        err(`${at}.diagram ${d.type} has ${d.items.length} items, max ${limit} render — extra items would be silently dropped; keep the ${limit} most important`);
+      // Qualitative charts must not smuggle numbers through labels/text
+      // (small integers pass the statistic check but still read as data).
+      if (d.qualitative === true) {
+        const texts = [d.title, d.text,
+          ...(Array.isArray(d.labels) ? d.labels : []),
+          ...(Array.isArray(d.items) ? d.items.flatMap((it) => [it?.label, it?.caption]) : [])];
+        for (const v of texts)
+          if (typeof v === 'string' && /\d/.test(v) && !containsStatisticToken(v))
+            err(`${at}.diagram qualitative ${d.type} text "${v}" contains digits/% — qualitative charts show no numbers; use words or add a source record and drop qualitative`);
+      }
       const items = Array.isArray(d.items) ? d.items : [];
       const sourceProblems = validateSourceRecord(d.source);
       const hasSource = sourceProblems.length === 0;
@@ -335,11 +530,16 @@ export function normalizeStoryboard(sb) {
         xTo: p.xTo !== undefined ? resolveX(p.xTo) : null,
         yTo: p.yTo ?? null,
         moveAt: p.moveAt ?? 0, moveDur: p.moveDur ?? 0.4,
+        state: p.state ?? null, stateTo: p.stateTo ?? null,
+        stateAt: p.stateAt ?? null, behind: p.behind,
+        instance: p.instance ?? null,
       })),
       characters: (sc.characters ?? []).map((ch) => ({
         id: ch.id,
         x: resolveX(ch.x),
         xTo: ch.xTo !== undefined ? resolveX(ch.xTo) : null,
+        xMoveAt: ch.xMoveAt ?? null,
+        xMoveDur: ch.xMoveDur ?? null,
         y: ch.y ?? 0,
         scale: ch.scale ?? 1,
         facing: ch.facing ?? 1,
@@ -347,7 +547,25 @@ export function normalizeStoryboard(sb) {
         expressions: (ch.expressions?.length ? [...ch.expressions] : [{ expression: 'neutral', at: 0 }]).sort((a, b) => a.at - b.at),
         hold: ch.hold ?? null,
         holdAt: ch.holdAt ?? 0,
+        holdUntil: ch.holdUntil ?? null,
+        holdScale: ch.holdScale ?? null,
+        holdState: ch.holdState ?? null,
+        holdStateTo: ch.holdStateTo ?? null,
+        holdStateAt: ch.holdStateAt ?? null,
         holdGrip: ch.holdGrip ?? null,
+        holds: (ch.holds ?? []).map((h) => ({
+          id: h.id, instance: h.instance ?? null, at: h.at ?? 0, until: h.until ?? null,
+          grip: h.grip ?? null, scale: h.scale ?? null,
+          state: h.state ?? null, stateTo: h.stateTo ?? null,
+          stateAt: h.stateAt ?? null, gripOffset: h.gripOffset ?? null,
+          release: h.release ? {
+            x: h.release.x, y: h.release.y,
+            scale: h.release.scale ?? null,
+            state: h.release.state ?? null,
+            surface: h.release.surface ?? null,
+          } : null,
+          releaseDur: h.releaseDur ?? null,
+        })),
         gaze: (ch.gaze ?? []).map((g) => ({ at: 0, x: 0, y: 0, ...g })).sort((a, b) => a.at - b.at),
         reach: (ch.reach ?? []).map((r) => ({ limb: 'handR', x: 540, y: 1000, at: 0, until: 1, ...r, x: resolveX(r.x) })),
       })),

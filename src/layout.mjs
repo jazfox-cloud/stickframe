@@ -80,9 +80,11 @@ export function fitWrapped(measure, str, size, maxW, maxH, { minSize = 24, lineH
 // ---------- camera (exact mirror of the renderer's framing) ----------
 
 export function charXAt(ch, frac) {
-  return ch.xTo !== null && ch.xTo !== undefined
-    ? lerp(ch.x, ch.xTo, easeInOut(frac))
-    : ch.x;
+  if (ch.xTo === null || ch.xTo === undefined) return ch.x;
+  // optional move window: stand up first, then walk (xMoveAt/xMoveDur
+  // as scene fractions); defaults to the whole scene
+  const at = ch.xMoveAt ?? 0, dur = ch.xMoveDur ?? (1 - at);
+  return lerp(ch.x, ch.xTo, easeInOut(clamp((frac - at) / Math.max(0.01, dur), 0, 1)));
 }
 
 export function propPosAt(p, frac) {
@@ -159,6 +161,8 @@ export const PROP_EXTENTS = {
   'question-mark': { hx: 86, hy: 86 },
   'checkmark': { hx: 86, hy: 86 },
   'arrow-sign': { hx: 98, hy: 107 },
+  'open-book': { hx: 112, hy: 84 },
+  'side-table': { hx: 92, hy: 92 },
 };
 const DEFAULT_EXTENT = { hx: 100, hy: 100 };
 

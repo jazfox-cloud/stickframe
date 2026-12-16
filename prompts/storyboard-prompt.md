@@ -74,6 +74,7 @@ something, standing on a box prop).
 
 Actions: idle, walk, run, carry, push, wave, point, explain, write, think,
 scratch, facepalm, celebrate, dance, clap, shrug, handshake, surprised, fall, sit, type,
+sit-read, sit-phone, sit-alert, scan (seated focus-task family),
 phone, read, lift, balance, bow, sleep.
 (one-shot actions that play once then settle: surprised, fall)
 
@@ -85,7 +86,9 @@ gym, stage.
 
 Props: phone, laptop, book, box, coins, clock, lightbulb, coffee, chair,
 door, magnifier, battery, brain, heart, dumbbell, calendar, key, umbrella,
-plant, speech-bubble, question-mark, checkmark, arrow-sign.
+plant, speech-bubble, question-mark, checkmark, arrow-sign, open-book, side-table.
+Phone/open-book accept state variants (phone: off|lit|message;
+open-book: reading|lost|page-turn|done) via state/stateTo/stateAt.
 (`hold` attaches a prop to the character's hand(s); box/book/laptop/
 dumbbell/brain/heart/battery are held two-handed.)
 

@@ -336,6 +336,60 @@ export const ACTIONS = {
       rootY: Math.sin(t * 1.1) * 2,
     });
   },
+  // Seated focus-task family (generic: reading / manual / recipe /
+  // instructions). All share the sit base so a character can stay in
+  // one chair across interruption beats without pose pops; the held
+  // prop (open-book / phone) is attached by the renderer, these poses
+  // only supply body language. Page-turn / thumb-scroll beats are
+  // periodic so muted viewing still shows progress.
+  'sit-read'(t) {
+    const turn = Math.max(0, Math.sin(t * 1.05)) ** 10; // page turn beat
+    const scan = Math.sin(t * 0.9) * 0.05; // eyes/head travel the lines
+    return pose({
+      hipDrop: 118, lean: 0.16, spine: 0.1,
+      hipR: 1.38, kneeR: 1.42, hipL: 1.3, kneeL: 1.5,
+      shR: 0.62 + turn * 0.34, elR: 1.02 - turn * 0.5,
+      shL: 0.54, elL: 1.12,
+      headTilt: 0.42 + scan, rootY: Math.sin(t * 1.6) * 1.5,
+    });
+  },
+  'sit-phone'(t) {
+    const scroll = Math.max(0, Math.sin(t * 2.6)) ** 3;
+    return pose({
+      hipDrop: 118, lean: 0.24, spine: 0.16,
+      hipR: 1.38, kneeR: 1.42, hipL: 1.3, kneeL: 1.5,
+      shR: 0.66, elR: 1.34 + scroll * 0.18,
+      shL: 0.5, elL: 1.18,
+      headTilt: 0.56, rootY: Math.sin(t * 1.4) * 1.5,
+    });
+  },
+  'sit-alert'(t, dur) {
+    // interruption beat: head lifts and turns toward the stimulus,
+    // one hand stays on the task prop, weight shifts toward it.
+    const p = clamp(t / Math.max(0.45, dur * 0.5), 0, 1);
+    const f = easeOut(p);
+    return pose({
+      hipDrop: 118, lean: lerp(0.16, 0.05, f), spine: lerp(0.1, 0.02, f),
+      hipR: 1.38, kneeR: 1.42, hipL: 1.3, kneeL: 1.5,
+      shR: lerp(0.62, 0.4, f), elR: lerp(1.02, 0.85, f),
+      shL: 0.54, elL: 1.12,
+      headTilt: lerp(0.42, 0.08, f), weightShift: lerp(0, 14, f),
+      rootY: -Math.sin(p * Math.PI) * 7,
+    });
+  },
+  scan(t) {
+    // searching a held page/list: head sweeps, near hand traces lines
+    // back and forth, shoulders tense. Generic "lost my place" beat.
+    const sweep = Math.sin(t * 2.7);
+    return pose({
+      hipDrop: 118, lean: 0.22, spine: 0.14,
+      hipR: 1.38, kneeR: 1.42, hipL: 1.3, kneeL: 1.5,
+      shR: 0.78 + sweep * 0.22, elR: 0.86 - sweep * 0.3,
+      shL: 0.54, elL: 1.12,
+      headTilt: 0.46 + Math.sin(t * 2.7 + 0.7) * 0.09,
+      weightShift: sweep * 8, rootY: Math.sin(t * 5.4) * 1.6,
+    });
+  },
   handshake(t, dur) {
     // V2: greeting handshake. The renderer IK-pins handR to the shared
     // contact point; this pose supplies the body language around it:

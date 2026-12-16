@@ -1,0 +1,10 @@
+{ "version": 1, "title": "repro qualitative-numbers",
+  "_handWritten": "Regression repro: qualitative bar labels smuggle small integers; validator must reject. Qualitative timeline must draw no ordinal numerals.",
+  "characters": { "a": { "look": { "hair": "bun", "shirt": "green" } } },
+  "scenes": [{ "narration": "Qualitative charts must not show numbers.",
+    "background": "plain", "camera": { "shot": "wide" },
+    "diagram": { "type": "bar-chart", "qualitative": true, "x": 540, "y": 640, "scale": 1,
+      "items": [{ "label": "Step 2", "value": 3 }, { "label": "Step 10", "value": 5 }] },
+    "characters": [{ "id": "a", "x": 300, "facing": 1,
+      "actions": [{ "action": "point", "at": 0 }],
+      "expressions": [{ "expression": "neutral", "at": 0 }] }] }] }
