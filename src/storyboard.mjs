@@ -218,6 +218,17 @@ export function validateStoryboard(sb, catalogs) {
         if (!EXPRESSIONS.includes(e.expression)) err(`${at} character "${ch.id}" expression "${e.expression}" unknown (have: ${EXPRESSIONS.join(', ')})`);
       }
       if (ch.hold && catalogs && !catalogs.props.includes(ch.hold)) err(`${at} character "${ch.id}" hold "${ch.hold}" unknown prop`);
+      if (ch.holds !== undefined && !Array.isArray(ch.holds))
+        err(`${at} character "${ch.id}" holds must be an array, got ${typeName(ch.holds)}`);
+      for (const h of Array.isArray(ch.holds) ? ch.holds : []) {
+        if (!isPlainObject(h)) { err(`${at} character "${ch.id}" holds entries must be objects`); continue; }
+        if (catalogs && !catalogs.props.includes(h.id)) err(`${at} character "${ch.id}" holds id "${h.id}" unknown prop`);
+        if (h.grip && !['both', 'handR', 'handL'].includes(h.grip))
+          err(`${at} character "${ch.id}" holds grip "${h.grip}" must be both|handR|handL`);
+        for (const f of ['at', 'until', 'stateAt'])
+          if (h[f] !== undefined && h[f] !== null && !(h[f] >= 0 && h[f] <= 1))
+            err(`${at} character "${ch.id}" holds ${f}=${h[f]} outside 0..1`);
+      }
       if (ch.facing !== undefined && ![1, -1].includes(ch.facing)) err(`${at} character "${ch.id}" facing must be 1 or -1`);
       for (const r of Array.isArray(ch.reach) ? ch.reach : []) {
         if (!isPlainObject(r)) { err(`${at} character "${ch.id}" reach entries must be objects`); continue; }
@@ -243,6 +254,24 @@ export function validateStoryboard(sb, catalogs) {
 
     if (diagram) {
       const d = diagram;
+      // Item caps mirror drawDiagram's slice() limits: over-limit items
+      // would be silently dropped on screen, so reject at validation
+      // (repair loop can then shorten) instead of losing content.
+      const ITEM_LIMITS = { 'bar-chart': 5, 'donut': 4, 'timeline': 5,
+        'arrow-flow': 4, 'attention-split': 2 };
+      const limit = ITEM_LIMITS[d.type];
+      if (limit && Array.isArray(d.items) && d.items.length > limit)
+        err(`${at}.diagram ${d.type} has ${d.items.length} items, max ${limit} render — extra items would be silently dropped; keep the ${limit} most important`);
+      // Qualitative charts must not smuggle numbers through labels/text
+      // (small integers pass the statistic check but still read as data).
+      if (d.qualitative === true) {
+        const texts = [d.title, d.text,
+          ...(Array.isArray(d.labels) ? d.labels : []),
+          ...(Array.isArray(d.items) ? d.items.flatMap((it) => [it?.label, it?.caption]) : [])];
+        for (const v of texts)
+          if (typeof v === 'string' && /\d/.test(v) && !containsStatisticToken(v))
+            err(`${at}.diagram qualitative ${d.type} text "${v}" contains digits/% — qualitative charts show no numbers; use words or add a source record and drop qualitative`);
+      }
       const items = Array.isArray(d.items) ? d.items : [];
       const sourceProblems = validateSourceRecord(d.source);
       const hasSource = sourceProblems.length === 0;
@@ -335,11 +364,15 @@ export function normalizeStoryboard(sb) {
         xTo: p.xTo !== undefined ? resolveX(p.xTo) : null,
         yTo: p.yTo ?? null,
         moveAt: p.moveAt ?? 0, moveDur: p.moveDur ?? 0.4,
+        state: p.state ?? null, stateTo: p.stateTo ?? null,
+        stateAt: p.stateAt ?? null, behind: p.behind,
       })),
       characters: (sc.characters ?? []).map((ch) => ({
         id: ch.id,
         x: resolveX(ch.x),
         xTo: ch.xTo !== undefined ? resolveX(ch.xTo) : null,
+        xMoveAt: ch.xMoveAt ?? null,
+        xMoveDur: ch.xMoveDur ?? null,
         y: ch.y ?? 0,
         scale: ch.scale ?? 1,
         facing: ch.facing ?? 1,
@@ -347,7 +380,18 @@ export function normalizeStoryboard(sb) {
         expressions: (ch.expressions?.length ? [...ch.expressions] : [{ expression: 'neutral', at: 0 }]).sort((a, b) => a.at - b.at),
         hold: ch.hold ?? null,
         holdAt: ch.holdAt ?? 0,
+        holdUntil: ch.holdUntil ?? null,
+        holdScale: ch.holdScale ?? null,
+        holdState: ch.holdState ?? null,
+        holdStateTo: ch.holdStateTo ?? null,
+        holdStateAt: ch.holdStateAt ?? null,
         holdGrip: ch.holdGrip ?? null,
+        holds: (ch.holds ?? []).map((h) => ({
+          id: h.id, at: h.at ?? 0, until: h.until ?? null,
+          grip: h.grip ?? null, scale: h.scale ?? null,
+          state: h.state ?? null, stateTo: h.stateTo ?? null,
+          stateAt: h.stateAt ?? null, gripOffset: h.gripOffset ?? null,
+        })),
         gaze: (ch.gaze ?? []).map((g) => ({ at: 0, x: 0, y: 0, ...g })).sort((a, b) => a.at - b.at),
         reach: (ch.reach ?? []).map((r) => ({ limb: 'handR', x: 540, y: 1000, at: 0, until: 1, ...r, x: resolveX(r.x) })),
       })),

@@ -1,0 +1,299 @@
+{
+  "version": 1,
+  "title": "The Recipe Step You Lose",
+  "_handWritten": "Hand-authored reuse demo (Muse). Same action system as focus-reading; sample topic, not a blind test. No statistics.",
+  "characters": {
+    "reader": {
+      "look": {
+        "hair": "spiky",
+        "shirt": "orange",
+        "glasses": true
+      }
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Reuse: sit-read + open-book(reading) + phone off->lit + sit-alert. Kitchen bg, coffee pot on table.",
+      "narration": "Your recipe says simmer, so you watch the pot.",
+      "background": "kitchen",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 470,
+          "y": 1168,
+          "zoom": 1.357
+        },
+        "to": {
+          "x": 480,
+          "y": 1173,
+          "zoom": 1.442
+        }
+      },
+      "props": [
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "phone",
+          "x": 615,
+          "y": 1224,
+          "scale": 0.78,
+          "state": "off",
+          "stateTo": "lit",
+          "stateAt": 0.45
+        },
+        {
+          "id": "coffee",
+          "x": 615,
+          "y": 1245,
+          "scale": 0.9
+        }
+      ],
+      "sfx": [
+        {
+          "type": "ding",
+          "at": 0.45,
+          "gain": 0.35
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-read",
+              "at": 0
+            },
+            {
+              "action": "sit-alert",
+              "at": 0.52
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "surprised",
+              "at": 0.58
+            }
+          ],
+          "holds": [
+            {
+              "id": "open-book",
+              "at": 0,
+              "grip": "both",
+              "scale": 1.05,
+              "state": "reading"
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.35,
+              "y": 0.85
+            },
+            {
+              "at": 0.55,
+              "x": 1,
+              "y": 0.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reuse: scan + open-book(lost), phone still lit beside.",
+      "narration": "One message later, you cannot find the next step.",
+      "background": "kitchen",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 495,
+          "y": 1183,
+          "zoom": 1.569
+        },
+        "to": {
+          "x": 480,
+          "y": 1173,
+          "zoom": 1.42
+        }
+      },
+      "props": [
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "phone",
+          "x": 615,
+          "y": 1224,
+          "scale": 0.78,
+          "state": "lit"
+        },
+        {
+          "id": "coffee",
+          "x": 615,
+          "y": 1245,
+          "scale": 0.9
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "scan",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "worried",
+              "at": 0
+            },
+            {
+              "expression": "thinking",
+              "at": 0.6
+            }
+          ],
+          "holds": [
+            {
+              "id": "open-book",
+              "at": 0,
+              "grip": "both",
+              "scale": 1.05,
+              "state": "lost"
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -0.6,
+              "y": 0.85
+            },
+            {
+              "at": 0.3,
+              "x": 0.7,
+              "y": 0.85
+            },
+            {
+              "at": 0.55,
+              "x": -0.5,
+              "y": 0.9
+            },
+            {
+              "at": 0.8,
+              "x": 0.6,
+              "y": 0.85
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reuse: sit-read + open-book page-turn->done; phone absent (already moved off-screen in the skipped beat).",
+      "narration": "Phone in the hallway, and dinner finishes on time.",
+      "background": "kitchen",
+      "transition": "fade",
+      "camera": {
+        "from": {
+          "x": 485,
+          "y": 1108,
+          "zoom": 1.166
+        },
+        "to": {
+          "x": 475,
+          "y": 1168,
+          "zoom": 1.378
+        }
+      },
+      "props": [
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "coffee",
+          "x": 615,
+          "y": 1245,
+          "scale": 0.9
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh",
+          "at": 0.35,
+          "gain": 0.22
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-read",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "id": "open-book",
+              "at": 0,
+              "grip": "both",
+              "scale": 1.05,
+              "state": "page-turn",
+              "stateTo": "done",
+              "stateAt": 0.78
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.3,
+              "y": 0.85
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

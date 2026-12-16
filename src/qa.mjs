@@ -49,6 +49,8 @@ const CHECK_IDS = [
   'camera-composition',
   'caption-region',
   'key-action-frame',
+  'caption-occlusion',
+  'supporting-frame',
 ];
 
 const right = (r) => r.x + r.w;
@@ -121,8 +123,10 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     // ---- caption-region (actual rendered caption block) ----
     const captionMeasure = opts.captionMeasure ?? opts.measure ??
       ((text, size) => 0.5 * size * String(text).length);
+    const captionBackdrops = [];
     for (const cue of buildCues(scene.narration ?? '', sceneDurs[sceneIdx] ?? 4.6)) {
       const cap = captionLayout(cue, captionMeasure);
+      captionBackdrops.push(cap.backdrop);
       const over = overflowPx(cap.backdrop, CAPTION_ZONE);
       if (over > 1 || cap.lines.length > 3) {
         fail('caption-region', sceneIdx,
@@ -246,6 +250,54 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         if (over > 1) {
           fail('camera-composition', sceneIdx, frac, `diagram:${layout.diagram.type}`, over,
             `diagram "${layout.diagram.type}" bbox ${describeRect(layout.diagram.bbox)} is not fully in frame (${fmt(over)}px clipped)`);
+        }
+      }
+
+      // ---- caption-occlusion: subtitle backdrop must not cover props
+      // or diagrams (captions draw above everything, so overlap hides
+      // the prop the viewer is meant to watch). Held props ride at
+      // lap/hand height by staging convention; scene props and the
+      // diagram bbox are measured exactly.
+      for (const backdrop of captionBackdrops) {
+        for (const p of layout.props) {
+          if (!p.appeared) continue;
+          const area = intersectArea(backdrop, p.bbox);
+          const ratio = area / (p.bbox.w * p.bbox.h);
+          // furniture legs behind the caption are normal staging;
+          // occlusion matters when the caption covers the prop's
+          // center (the part the viewer reads)
+          const centerCovered = backdrop.y < p.bbox.y + p.bbox.h / 2;
+          if (ratio > 0.12 && centerCovered) {
+            fail('caption-occlusion', sceneIdx, frac, `prop:${p.id}`, ratio * 1000,
+              `caption backdrop ${describeRect(backdrop)} covers ${fmt(ratio * 100)}% of prop "${p.id}" bbox ${describeRect(p.bbox)} (>12%) — move the prop above the caption zone`);
+          }
+        }
+        if (layout.diagram) {
+          const area = intersectArea(backdrop, layout.diagram.bbox);
+          const ratio = area / (layout.diagram.bbox.w * layout.diagram.bbox.h);
+          if (ratio > 0.12) {
+            fail('caption-occlusion', sceneIdx, frac, `diagram:${layout.diagram.type}`, ratio * 1000,
+              `caption backdrop ${describeRect(backdrop)} covers ${fmt(ratio * 100)}% of diagram "${layout.diagram.type}" bbox ${describeRect(layout.diagram.bbox)} (>12%)`);
+          }
+        }
+      }
+
+      // ---- supporting-frame: a supporting character half-in/half-out
+      // of a wide/medium shot reads as an accident. Fully out is a
+      // deliberate framing choice; close-up/face/thought shots frame
+      // the primary on purpose, so secondaries are exempt there.
+      const shot = scene.camera?.shot ?? null;
+      if (!['close-up', 'face', 'thought'].includes(shot)) {
+        for (const ch of layout.chars) {
+          if (ch.id === primaryId) continue;
+          const frame = { x: 0, y: 0, w: W, h: H };
+          const vis = intersectArea(ch.bbox, frame) / (ch.bbox.w * ch.bbox.h);
+          const headOut = ch.head.x < 0 || ch.head.x > W || ch.head.y < 0 || ch.head.y > H;
+          if (vis > 0.03 && vis < 0.97 && (headOut || vis < 0.75)) {
+            fail('supporting-frame', sceneIdx, frac, `char:${ch.id}`,
+              (1 - vis) * 1000,
+              `supporting character "${ch.id}" is ${fmt(vis * 100)}% in frame with head at (${fmt(ch.head.x)},${fmt(ch.head.y)}) in a ${shot ?? 'raw'} shot — stage fully in or fully out`);
+          }
         }
       }
 

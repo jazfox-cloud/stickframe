@@ -477,4 +477,76 @@ await ok('regression: QA caption-region + key-action-frame checks exist and pass
   assert.equal(noFix.checks.reduce((n, c) => n + c.failures.length, 0), 5);
 });
 
+// ------------------------------------------------- focus round (2026-12-16)
+await ok('focus: qualitative chart labels with small integers are rejected', () => {
+  const sb = board({ type: 'bar-chart', qualitative: true, x: 600, y: 660,
+    items: [{ label: 'Step 2', value: 3 }, { label: 'Step 10', value: 5 }] });
+  const errs = errorsOf(sb);
+  assert.equal(errs.length, 2);
+  assert.match(errs[0], /qualitative .* contains digits/);
+  const clean = board({ type: 'bar-chart', qualitative: true, x: 600, y: 660,
+    items: [{ label: 'First step', value: 3 }, { label: 'Later step', value: 5 }] });
+  assert.deepEqual(errorsOf(clean), []);
+});
+
+await ok('focus: qualitative timeline draws no ordinal numerals', () => {
+  const items = [{ label: 'Wake', caption: 'alarm' }, { label: 'Read', caption: 'page' },
+    { label: 'Sleep', caption: 'dark' }];
+  const q = recordingCtx();
+  drawDiagram(q, { type: 'timeline', x: 540, y: 680, qualitative: true, items },
+    getTheme('color'), 1, 0, 0);
+  assert.ok(!q.texts.some((t) => /^\d+$/.test(t)), `qualitative timeline drew numerals: ${q.texts}`);
+  const num = recordingCtx();
+  drawDiagram(num, { type: 'timeline', x: 540, y: 680, items }, getTheme('color'), 1, 0, 0);
+  assert.ok(num.texts.includes('1') && num.texts.includes('3'));
+});
+
+await ok('focus: chart item overflow is rejected at validation (no silent slice)', () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ label: `Item ${'ABCDEFG'[i]}`, value: i + 2 }));
+  const over = board({ type: 'bar-chart', qualitative: true, x: 600, y: 660, items: many(7) });
+  assert.ok(errorsOf(over).some((e) => /7 items, max 5/.test(e)));
+  const atCap = board({ type: 'bar-chart', qualitative: true, x: 600, y: 660, items: many(5) });
+  assert.deepEqual(errorsOf(atCap), []);
+  const donutOver = board({ type: 'donut', qualitative: true, x: 600, y: 660, items: many(5) });
+  assert.ok(errorsOf(donutOver).some((e) => /5 items, max 4/.test(e)));
+});
+
+await ok('focus: QA caption-occlusion catches prop staged in caption zone', () => {
+  const repro = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/regression/repro-caption-occlusion.json'), 'utf8'));
+  const result = qaStoryboard(normalizeStoryboard(repro), { applyFixes: true });
+  const check = result.checks.find((c) => c.id === 'caption-occlusion');
+  assert.ok(check && check.failures.length > 0, 'caption-occlusion must fail on repro');
+  const focus = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/focus/storyboard-focus.json'), 'utf8'));
+  assert.equal(qaStoryboard(normalizeStoryboard(focus), { applyFixes: true }).pass, true);
+});
+
+await ok('focus: QA supporting-frame catches half-out supporting character', () => {
+  const repro = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/regression/repro-supporting-frame.json'), 'utf8'));
+  const result = qaStoryboard(normalizeStoryboard(repro), { applyFixes: true });
+  const check = result.checks.find((c) => c.id === 'supporting-frame');
+  assert.ok(check && check.failures.length > 0, 'supporting-frame must fail on repro');
+  // V2 thought-shot secondary framing stays exempt (intentional close framing)
+  const v2 = JSON.parse(readFileSync(path.join(ROOT, 'samples/storyboard-v2.json'), 'utf8'));
+  assert.equal(qaStoryboard(normalizeStoryboard(v2), { applyFixes: true }).pass, true);
+});
+
+await ok('focus: seated action family + prop states validate and normalize', () => {
+  const focus = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/focus/storyboard-focus.json'), 'utf8'));
+  assert.deepEqual(errorsOf(focus), []);
+  const norm = normalizeStoryboard(focus);
+  assert.equal(norm.scenes[0].props.find((p) => p.id === 'phone').stateTo, 'lit');
+  assert.equal(norm.scenes[1].characters[0].holds[0].state, 'message');
+  assert.equal(norm.scenes[3].characters[0].xMoveAt, 0.16);
+  for (const demo of ['storyboard-demo-recipe.json', 'storyboard-demo-manual.json']) {
+    const sb = JSON.parse(readFileSync(path.join(ROOT, 'samples/focus', demo), 'utf8'));
+    assert.deepEqual(errorsOf(sb), [], demo);
+    assert.equal(qaStoryboard(normalizeStoryboard(sb), { applyFixes: true }).pass, true, demo);
+  }
+});
+
+
 console.log(`\n${passed} tests passed`);

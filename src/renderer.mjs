@@ -5,9 +5,9 @@ import { W, H, GROUND_Y, clamp, lerp, easeInOut, easeOut, sketchLine, roundRectP
 import { drawCharacter, evalActionTrack, endPose, easeOutBack, FACE_PARAMS, blendFaceParams, PROPORTIONS } from './rig.mjs';
 import { drawBackground, drawProp, drawDiagram } from './library.mjs';
 import { cueAt } from './subtitles.mjs';
-import { cameraAt, computeLayout } from './layout.mjs';
+import { cameraAt, computeLayout, charXAt } from './layout.mjs';
 
-const TWO_HAND_PROPS = new Set(['box', 'book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery']);
+const TWO_HAND_PROPS = new Set(['box', 'book', 'open-book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery']);
 export const TRANSITION_SEC = 0.45;
 
 // Precompute per-scene data the renderer needs repeatedly:
@@ -45,16 +45,23 @@ function faceParamsAt(ch, frac, sceneDur) {
 // other character when present, up-away while thinking, forward otherwise.
 function gazeAt(ch, frac, prep, selfX) {
   if (ch.gaze?.length) {
-    let g = { x: 0, y: 0 };
-    for (const e of ch.gaze) if (frac >= e.at) g = { x: e.x ?? 0, y: e.y ?? 0 };
-    return g;
+    // smooth travel between gaze keyframes (0.22 of scene) so a glance
+    // from page to phone reads as eye movement, not a pupil teleport
+    let prev = { at: 0, x: ch.gaze[0].x ?? 0, y: ch.gaze[0].y ?? 0 };
+    let cur = prev;
+    for (const e of ch.gaze) {
+      if (frac >= e.at) { prev = cur; cur = { at: e.at, x: e.x ?? 0, y: e.y ?? 0 }; }
+    }
+    if (prev === cur) return { x: cur.x, y: cur.y };
+    const f = easeInOut(clamp((frac - cur.at) / 0.22, 0, 1));
+    return { x: lerp(prev.x, cur.x, f), y: lerp(prev.y, cur.y, f) };
   }
   const expr = expressionAt(ch, frac);
   if (expr === 'thinking') return { x: ch.facing * 0.55, y: -0.8 };
   if (expr === 'sad' || expr === 'tired') return { x: ch.facing * 0.2, y: 0.65 };
   const other = prep.chars.find((c) => c.id !== ch.id);
   if (other) {
-    const ox = other.xTo !== null ? lerp(other.x, other.xTo, easeInOut(frac)) : other.x;
+    const ox = charXAt(other, frac);
     return { x: clamp((ox - selfX) / 320, -1, 1), y: -0.08 };
   }
   return { x: ch.facing * 0.45, y: 0 };
@@ -67,6 +74,13 @@ function propPos(p, frac) {
     x: p.xTo !== null ? lerp(p.x, p.xTo, f) : p.x,
     y: p.yTo !== null ? lerp(p.y, p.yTo, f) : p.y,
   };
+}
+
+// Prop state variant at a scene fraction: state -> stateTo at stateAt
+// (e.g. phone 'off' -> 'lit' when the message arrives).
+function propStateAt(p, frac) {
+  if (p.stateTo && frac >= (p.stateAt ?? 0)) return p.stateTo;
+  return p.state ?? null;
 }
 
 function popScale(frac, appearAt, durFrac = 0.09) {
@@ -154,7 +168,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     if (s <= 0) continue;
     const pp = propPos(p, frac);
     const fix = layout.props[pi];
-    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x) });
+    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: propStateAt(p, frac) });
   }
 
   // V2 handshake pairing: when two characters run the handshake action in
@@ -165,8 +179,8 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
   let shakeContact = null;
   if (shakeChars.length >= 2) {
     const [a, b] = shakeChars;
-    const ax = a.xTo !== null ? lerp(a.x, a.xTo, easeInOut(frac)) : a.x;
-    const bx = b.xTo !== null ? lerp(b.x, b.xTo, easeInOut(frac)) : b.x;
+    const ax = charXAt(a, frac);
+    const bx = charXAt(b, frac);
     const seg = a.track.find((s2) => s2.action === 'handshake');
     const segEnd = a.track[a.track.indexOf(seg) + 1]?.at ?? sceneDur;
     const p = clamp((t - seg.at) / Math.max(0.5, segEnd - seg.at), 0, 1);
@@ -185,7 +199,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
   // characters, smaller (farther) first
   const sorted = [...prep.chars].sort((a, b) => a.scale - b.scale);
   for (const ch of sorted) {
-    const x = ch.xTo !== null ? lerp(ch.x, ch.xTo, easeInOut(frac)) : ch.x;
+    const x = charXAt(ch, frac);
     const ctxMove = { movedPx: (x - ch.x) * ch.facing, scale: ch.scale };
     const pose = evalActionTrack(ch.track, t, sceneDur, ch.prevPose, ctxMove);
     // secondary motion: head lags torso lean changes (inertia)
@@ -201,8 +215,19 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
       ik = { ...(ik ?? {}), handR: { x: shakeContact.x, y: shakeContact.y, blend: shakeContact.blend } };
       grip = 'handR';
     }
-    if (ch.hold && popScale(frac, ch.holdAt) > 0.4) {
-      grip = TWO_HAND_PROPS.has(ch.hold) ? 'both' : 'handR';
+    // Held props: legacy single `hold` plus `holds[]` for two-prop
+    // beats (book in lap + phone in hand). Each hold: {id, at, until,
+    // grip:'both'|'handR'|'handL', scale, state, stateTo, stateAt}.
+    const holds = [
+      ...(ch.hold ? [{ id: ch.hold, at: ch.holdAt ?? 0, until: ch.holdUntil ?? null,
+        grip: null, scale: ch.holdScale ?? null, state: ch.holdState ?? null,
+        stateTo: ch.holdStateTo ?? null, stateAt: ch.holdStateAt ?? null }] : []),
+      ...(ch.holds ?? []),
+    ].filter((h) => frac >= (h.at ?? 0) && (h.until == null || frac < h.until));
+    for (const h of holds) {
+      const g = h.grip ?? (TWO_HAND_PROPS.has(h.id) ? 'both' : 'handR');
+      if (popScale(frac, h.at ?? 0) > 0.4)
+        grip = grip && grip !== g ? 'both' : g;
     }
     const J = drawCharacter(ctx, pose, root, expressionAt(ch, frac), look, theme, t, frameSeed, {
       ik, grip,
@@ -210,19 +235,22 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
       gaze: gazeAt(ch, frac, prep, x),
     });
 
-    if (ch.hold) {
-      const s = popScale(frac, ch.holdAt);
-      if (s > 0) {
-        const twoHand = TWO_HAND_PROPS.has(ch.hold);
-        const hx = twoHand ? (J.handL.x + J.handR.x) / 2 : J.handR.x;
-        const hy = twoHand ? (J.handL.y + J.handR.y) / 2 : J.handR.y;
-        // V2 grip anchor: prop's grip point coincides with the palm center
-        // (storyboard may override via holdGrip {dx,dy} in design px).
-        const gdx = (ch.holdGrip?.dx ?? 6) * ch.facing * ch.scale;
-        const gdy = (ch.holdGrip?.dy ?? -4) * ch.scale;
-        drawProp(ctx, ch.hold, theme, hx + gdx, hy + gdy,
-          0.52 * ch.scale * s, { flip: ch.facing < 0, t, frameSeed, seed: hashStr(ch.hold + ch.id) });
-      }
+    for (const h of holds) {
+      const s = popScale(frac, h.at ?? 0);
+      if (s <= 0) continue;
+      const g = h.grip ?? (TWO_HAND_PROPS.has(h.id) ? 'both' : 'handR');
+      const anchor = g === 'both'
+        ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
+        : g === 'handL' ? J.handL : J.handR;
+      // grip anchor: prop center sits at the palm(s); storyboard may
+      // override via holdGrip {dx,dy} (legacy) or per-hold gripOffset.
+      const off = h.gripOffset ?? ch.holdGrip ?? {};
+      const gdx = (off.dx ?? 6) * ch.facing * ch.scale;
+      const gdy = (off.dy ?? -4) * ch.scale;
+      drawProp(ctx, h.id, theme, anchor.x + gdx, anchor.y + gdy,
+        (h.scale ?? 0.52) * ch.scale * s,
+        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(h.id + ch.id),
+          state: propStateAt(h, frac) });
     }
   }
 
@@ -232,7 +260,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     if (s <= 0) continue;
     const pp = propPos(p, frac);
     const fix = layout.props[pi];
-    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x) });
+    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: propStateAt(p, frac) });
   }
 
   ctx.restore(); // camera

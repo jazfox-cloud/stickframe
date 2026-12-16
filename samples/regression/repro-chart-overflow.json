@@ -1,0 +1,13 @@
+{ "version": 1, "title": "repro chart-overflow",
+  "_handWritten": "Regression repro: 7 bar items, renderer slices to 5 silently; validator must reject with the cap.",
+  "characters": { "a": { "look": { "hair": "bun", "shirt": "green" } } },
+  "scenes": [{ "narration": "Too many bars for the chart.",
+    "background": "plain", "camera": { "shot": "wide" },
+    "diagram": { "type": "bar-chart", "qualitative": true, "x": 540, "y": 640, "scale": 1,
+      "items": [{ "label": "Alpha", "value": 2 }, { "label": "Beta", "value": 3 },
+                { "label": "Gamma", "value": 4 }, { "label": "Delta", "value": 5 },
+                { "label": "Epsilon", "value": 6 }, { "label": "Zeta", "value": 7 },
+                { "label": "Eta", "value": 8 }] },
+    "characters": [{ "id": "a", "x": 300, "facing": 1,
+      "actions": [{ "action": "point", "at": 0 }],
+      "expressions": [{ "expression": "neutral", "at": 0 }] }] }] }

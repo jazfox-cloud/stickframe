@@ -17,6 +17,8 @@ export const PROPS = [
   'chair', 'door', 'magnifier', 'battery', 'brain', 'heart', 'dumbbell',
   'calendar', 'key', 'umbrella', 'plant', 'speech-bubble', 'question-mark',
   'checkmark', 'arrow-sign',
+  // seated focus-task family (generic props with state variants):
+  'open-book', 'side-table',
 ];
 export const DIAGRAMS = [
   'bar-chart', 'donut', 'balance-scale', 'timeline',
@@ -634,7 +636,7 @@ export function drawBackground(ctx, id, theme, t = 0, frameSeed = 0, layer = 'al
 // Primary rendering is the SVG-path asset library (assets-svg.mjs) via
 // Path2D; propDraw below is the original procedural drawing, kept as the
 // fallback when no Path2D constructor is available (see drawProp).
-function propDraw(ctx, id, theme, t, frameSeed, seed) {
+function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
   const P = theme.palette;
   const L = (x1, y1, x2, y2, s) => line(ctx, theme, x1, y1, x2, y2, seed + s, frameSeed);
   const PA = (pts, s) => path(ctx, theme, pts, seed + s, frameSeed);
@@ -978,6 +980,64 @@ function propDraw(ctx, id, theme, t, frameSeed, seed) {
       L(-36, 96, 36, 96, 7);
       break;
     }
+    case 'open-book': {
+      // Two facing pages with text lines. opts.state (via propState,
+      // threaded through drawProp): 'reading' (highlight line travels
+      // down the right page), 'lost' (highlight jumps around, pages
+      // flip back/forth), 'page-turn' (continuous turning),
+      // 'done' (last page, ribbon bookmark, check line filled).
+      const st = propState ?? 'reading';
+      const turnCycle = st === 'page-turn' ? (t * 0.55) % 1
+        : st === 'lost' ? Math.abs(Math.sin(t * 2.2)) * 0.42
+        : Math.max(0, Math.sin(t * 1.05)) ** 10;
+      // cover peeking out behind pages
+      PO([[-104, -62], [104, -62], [112, 78], [-112, 78]], P.red, 1);
+      // left + right pages (slight spine curve)
+      PO([[-98, -70], [0, -56], [0, 72], [-98, 60]], theme.fillProps ? '#ffffff' : null, 2);
+      PO([[98, -70], [0, -56], [0, 72], [98, 60]], theme.fillProps ? '#ffffff' : null, 3);
+      L(0, -56, 0, 72, 4);
+      // text lines both pages; one highlighted "current line"
+      const rows = 6;
+      let hlRow = 2, hlPage = 1;
+      if (st === 'reading') { const f = (t * 0.16) % 1; hlPage = f < 0.5 ? 0 : 1; hlRow = Math.floor((f % 0.5) * 2 * rows); }
+      if (st === 'lost') { hlPage = Math.floor(t * 1.7) % 2; hlRow = Math.floor(Math.abs(Math.sin(t * 3.1)) * rows) % rows; }
+      if (st === 'done') { hlPage = 1; hlRow = rows - 1; }
+      for (let pg = 0; pg < 2; pg++) {
+        for (let r = 0; r < rows; r++) {
+          const y = -38 + r * 17;
+          const x0 = pg === 0 ? -84 : 14, x1 = pg === 0 ? -14 : 84 - (r % 3) * 12;
+          if (pg === hlPage && r === hlRow && st !== 'page-turn') {
+            ctx.fillStyle = P.yellow; ctx.globalAlpha = 0.75;
+            ctx.fillRect(x0 - 4, y - 7, x1 - x0 + 8, 13); ctx.globalAlpha = 1;
+          }
+          ctx.strokeStyle = theme.inkSoft; ctx.lineWidth = 5;
+          L(x0, y, x1, y, 10 + pg * 10 + r);
+        }
+      }
+      ctx.strokeStyle = theme.ink; ctx.lineWidth = 9;
+      // turning page: quad sweeping from right page to left
+      if (turnCycle > 0.03 && turnCycle < 0.97) {
+        const f = turnCycle;
+        const edgeX = Math.cos(f * Math.PI) * 96;
+        const lift = Math.sin(f * Math.PI) * 26;
+        PO([[0, -56], [edgeX, -70 - lift], [edgeX, 60 - lift], [0, 72]],
+          theme.fillProps ? '#fff7e0' : null, 30);
+      }
+      if (st === 'done') {
+        // ribbon bookmark hanging from the spine + filled last line
+        PO([[6, 72], [6, 34], [16, 46], [26, 34], [26, 72]], P.orange, 31);
+      }
+      break;
+    }
+    case 'side-table': {
+      // small table: top slab, apron, two legs, lower shelf
+      B(-92, -78, 184, 24, 8, P.brown, 1);
+      B(-76, -54, 152, 20, 6, P.orange, 2);
+      L(-70, -34, -78, 92, 3);
+      L(70, -34, 78, 92, 4);
+      L(-74, 52, 74, 52, 5);
+      break;
+    }
     default: {
       BL(0, 0, 70, 70, P.pink, 1);
       text(ctx, theme, '?', 0, 4, 80, theme.ink);
@@ -988,7 +1048,7 @@ function propDraw(ctx, id, theme, t, frameSeed, seed) {
 // Dynamic bits that stay procedural on top of / under the SVG base:
 // clock hands (second hand moves with t), lightbulb rays (pulse),
 // coffee steam (sway). phase 'pre' draws before the SVG paths, 'post' after.
-function propOverlay(ctx, id, theme, t, frameSeed, seed, phase) {
+function propOverlay(ctx, id, theme, t, frameSeed, seed, phase, propState = null) {
   const P = theme.palette;
   const L = (x1, y1, x2, y2, s) => line(ctx, theme, x1, y1, x2, y2, seed + s, frameSeed);
   if (id === 'lightbulb' && phase === 'pre') {
@@ -1006,6 +1066,50 @@ function propOverlay(ctx, id, theme, t, frameSeed, seed, phase) {
     for (let i = 0; i < 2; i++) {
       const sx = -22 + i * 42, sway = Math.sin(t * 2.4 + i * 2) * 8;
       path(ctx, theme, [[sx, -52], [sx + sway, -78], [sx - sway, -102]], seed + 20 + i, frameSeed);
+    }
+    ctx.strokeStyle = theme.ink;
+  } else if (id === 'phone' && phase === 'post' && propState) {
+    // state variants: 'off' dark screen, 'lit' bright screen + glow
+    // rays, 'message' lit screen with chat bubbles. Drawn over the
+    // SVG/procedural base so the app dots are covered.
+    if (propState === 'off') {
+      ctx.fillStyle = theme.fillProps ? '#2b3440' : theme.inkSoft;
+      roundRectPath(ctx, -34, -68, 68, 128, 6); ctx.fill();
+      ctx.strokeStyle = theme.ink; ctx.lineWidth = 6;
+      roundRectPath(ctx, -34, -68, 68, 128, 6); ctx.stroke();
+    } else {
+      // glow halo + rays (the "lights up" beat, readable muted)
+      const pulse = 0.7 + 0.3 * Math.sin(t * 6);
+      ctx.fillStyle = P.yellow; ctx.globalAlpha = 0.28 * pulse;
+      ctx.beginPath(); ctx.ellipse(0, -4, 92, 128, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = P.orange; ctx.lineWidth = 7;
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i - 2.5) * 0.55;
+        L(Math.cos(a) * 74, -4 + Math.sin(a) * 104,
+          Math.cos(a) * (74 + 26 * pulse), -4 + Math.sin(a) * (104 + 26 * pulse), 40 + i);
+      }
+      ctx.fillStyle = theme.fillProps ? '#fff3b0' : theme.bg;
+      roundRectPath(ctx, -34, -68, 68, 128, 6); ctx.fill();
+      ctx.strokeStyle = theme.ink; ctx.lineWidth = 6;
+      roundRectPath(ctx, -34, -68, 68, 128, 6); ctx.stroke();
+      if (propState === 'message') {
+        // two chat bubbles with text lines (no readable words needed)
+        for (const [by, bw, col] of [[-52, 46, P.blue], [-6, 36, P.green]]) {
+          ctx.fillStyle = col;
+          roundRectPath(ctx, -26, by, bw, 34, 10); ctx.fill();
+          ctx.strokeStyle = theme.fillProps ? '#ffffff' : theme.ink; ctx.lineWidth = 5;
+          L(-17, by + 12, -26 + bw - 10, by + 12, 50 + by);
+          L(-17, by + 23, -26 + bw - 18, by + 23, 60 + by);
+        }
+        ctx.fillStyle = P.red;
+        ctx.beginPath(); ctx.arc(26, -62, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = theme.ink; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(26, -62, 11, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        ctx.strokeStyle = theme.inkSoft; ctx.lineWidth = 5;
+        L(-20, -34, 20, -34, 51); L(-20, -12, 8, -12, 52); L(-20, 10, 16, 10, 53);
+      }
     }
     ctx.strokeStyle = theme.ink;
   } else if (id === 'clock' && phase === 'post') {
@@ -1041,15 +1145,18 @@ function svgPathsFor(id, Ctor) {
 }
 
 export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
-  const { flip = false, t = 0, frameSeed = 0, seed = hashStr(id) } = opts;
+  const { flip = false, t = 0, frameSeed = 0, seed = hashStr(id), state = null } = opts;
   ctx.save();
   setup(ctx, theme); // round lineCap/Join for the hand-drawn feel
-  ctx.translate(x, y);
+  // a lit phone vibrates on the surface it rests on / in the hand
+  const buzz = id === 'phone' && (state === 'lit' || state === 'message')
+    ? Math.sin(t * 55) * 2.2 * scale : 0;
+  ctx.translate(x + buzz, y);
   ctx.scale((flip ? -1 : 1) * scale, scale);
   ctx.lineWidth = 9; // local units; scales with prop
   const Ctor = injectedPath2D || globalThis.Path2D;
   if (SVG_PROPS[id] && Ctor) {
-    propOverlay(ctx, id, theme, t, frameSeed, seed, 'pre');
+    propOverlay(ctx, id, theme, t, frameSeed, seed, 'pre', state);
     for (const { p, fill, stroke, width } of svgPathsFor(id, Ctor)) {
       if (theme.fillProps && fill) {
         ctx.fillStyle = theme.palette[fill] || theme.ink;
@@ -1061,9 +1168,12 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
         ctx.stroke(p);
       }
     }
-    propOverlay(ctx, id, theme, t, frameSeed, seed, 'post');
+    propOverlay(ctx, id, theme, t, frameSeed, seed, 'post', state);
   } else {
-    propDraw(ctx, id, theme, t, frameSeed, seed);
+    propDraw(ctx, id, theme, t, frameSeed, seed, state);
+    // procedural fallback has no SVG base to overlay; phone state
+    // still applies on top of the procedural drawing
+    if (id === 'phone' && state) propOverlay(ctx, id, theme, t, frameSeed, seed, 'post', state);
   }
   ctx.restore();
 }
@@ -1273,7 +1383,7 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
           if (!theme.fillProps) { ctx.fillStyle = theme.bg; fillBlob(ctx, nx, y, r, r, { seed: seed + 10 + i, wobble: 1.5 }); }
           BL(nx, y, r, r, P[PALETTE_KEYS[i % PALETTE_KEYS.length]], 10 + i);
         }
-        if (pop > 0.7) text(ctx, theme, `${i + 1}`, nx, y + 2, 40, theme.fillProps ? '#ffffff' : theme.ink);
+        if (pop > 0.7 && el.qualitative !== true) text(ctx, theme, `${i + 1}`, nx, y + 2, 40, theme.fillProps ? '#ffffff' : theme.ink);
         const above = i % 2 === 0;
         ctx.globalAlpha = clamp(p * 2, 0, 1);
         ctx.strokeStyle = theme.inkSoft; ctx.lineWidth = 5;

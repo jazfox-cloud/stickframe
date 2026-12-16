@@ -1,0 +1,9 @@
+{ "version": 1, "title": "repro caption-occlusion",
+  "_handWritten": "Regression repro: phone staged inside the caption zone; caption backdrop covers its center. QA caption-occlusion must FAIL.",
+  "characters": { "a": { "look": { "hair": "bun", "shirt": "green" } } },
+  "scenes": [{ "narration": "The phone sits where the captions land.",
+    "background": "room", "camera": { "shot": "wide" },
+    "props": [{ "id": "phone", "x": 700, "y": 1620, "scale": 1.1, "state": "lit" }],
+    "characters": [{ "id": "a", "x": 380, "facing": 1,
+      "actions": [{ "action": "idle", "at": 0 }],
+      "expressions": [{ "expression": "neutral", "at": 0 }] }] }] }

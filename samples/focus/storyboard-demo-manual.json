@@ -1,0 +1,458 @@
+{
+  "version": 1,
+  "title": "Bolts in Order",
+  "_handWritten": "Hand-authored reuse demo (Muse). Same action system as focus-reading; sample topic, not a blind test. No statistics.",
+  "characters": {
+    "reader": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue",
+        "glasses": false
+      }
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Reuse: sit-read + open-book(reading) + phone off->lit; box = flat-pack parts.",
+      "narration": "The manual shows one bolt, then the next.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 470,
+          "y": 1168,
+          "zoom": 1.357
+        },
+        "to": {
+          "x": 480,
+          "y": 1173,
+          "zoom": 1.442
+        }
+      },
+      "props": [
+        {
+          "id": "door",
+          "x": 860,
+          "y": 1309,
+          "scale": 2.2
+        },
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "phone",
+          "x": 615,
+          "y": 1224,
+          "scale": 0.78,
+          "state": "off",
+          "stateTo": "lit",
+          "stateAt": 0.45
+        },
+        {
+          "id": "box",
+          "x": 150,
+          "y": 1400,
+          "scale": 1.1
+        }
+      ],
+      "sfx": [
+        {
+          "type": "ding",
+          "at": 0.45,
+          "gain": 0.35
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-read",
+              "at": 0
+            },
+            {
+              "action": "sit-alert",
+              "at": 0.52
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "surprised",
+              "at": 0.58
+            }
+          ],
+          "holds": [
+            {
+              "id": "open-book",
+              "at": 0,
+              "grip": "both",
+              "scale": 1.05,
+              "state": "reading"
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.35,
+              "y": 0.85
+            },
+            {
+              "at": 0.55,
+              "x": 1,
+              "y": 0.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reuse: sit-phone, book on lap, message state, gaze shift.",
+      "narration": "A message pulls your eyes off the diagram.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 480,
+          "y": 1173,
+          "zoom": 1.442
+        },
+        "to": {
+          "x": 495,
+          "y": 1183,
+          "zoom": 1.569
+        }
+      },
+      "props": [
+        {
+          "id": "door",
+          "x": 860,
+          "y": 1309,
+          "scale": 2.2
+        },
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "open-book",
+          "x": 445,
+          "y": 1372,
+          "scale": 1.05,
+          "state": "reading"
+        },
+        {
+          "id": "box",
+          "x": 150,
+          "y": 1400,
+          "scale": 1.1
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-phone",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            },
+            {
+              "expression": "worried",
+              "at": 0.72
+            }
+          ],
+          "holds": [
+            {
+              "id": "phone",
+              "at": 0,
+              "grip": "handR",
+              "scale": 0.7,
+              "state": "message"
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 665,
+              "y": 1215,
+              "at": 0,
+              "until": 1
+            },
+            {
+              "limb": "handL",
+              "x": 362,
+              "y": 1395,
+              "at": 0,
+              "until": 1
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.55
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reuse: walk + hold-until transfer + phone off beyond door.",
+      "narration": "So the phone waits outside the door.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 480,
+          "y": 1173,
+          "zoom": 1.42
+        },
+        "to": {
+          "x": 485,
+          "y": 1108,
+          "zoom": 1.166
+        }
+      },
+      "props": [
+        {
+          "id": "door",
+          "x": 860,
+          "y": 1309,
+          "scale": 2.2
+        },
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "open-book",
+          "x": 395,
+          "y": 1338,
+          "scale": 0.82,
+          "state": "reading"
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "phone",
+          "x": 1015,
+          "y": 1428,
+          "scale": 0.5,
+          "state": "off",
+          "appearAt": 0.68
+        },
+        {
+          "id": "box",
+          "x": 150,
+          "y": 1400,
+          "scale": 1.1
+        }
+      ],
+      "sfx": [
+        {
+          "type": "click",
+          "at": 0.68,
+          "gain": 0.3
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "xTo": 640,
+          "xMoveAt": 0.16,
+          "xMoveDur": 0.44,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-alert",
+              "at": 0
+            },
+            {
+              "action": "walk",
+              "at": 0.16
+            },
+            {
+              "action": "idle",
+              "at": 0.62
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "thinking",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.74
+            }
+          ],
+          "holds": [
+            {
+              "id": "phone",
+              "at": 0,
+              "until": 0.68,
+              "grip": "handR",
+              "scale": 0.62,
+              "state": "lit",
+              "stateTo": "off",
+              "stateAt": 0.6
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 800,
+              "y": 1300,
+              "at": 0.56,
+              "until": 0.78
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.3
+            },
+            {
+              "at": 0.75,
+              "x": 0.4,
+              "y": 0.1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reuse: sit-read page-turn->done, phone dark outside.",
+      "narration": "Now every bolt lands in order.",
+      "background": "room",
+      "transition": "fade",
+      "camera": {
+        "from": {
+          "x": 485,
+          "y": 1108,
+          "zoom": 1.166
+        },
+        "to": {
+          "x": 475,
+          "y": 1168,
+          "zoom": 1.378
+        }
+      },
+      "props": [
+        {
+          "id": "door",
+          "x": 860,
+          "y": 1309,
+          "scale": 2.2
+        },
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 615,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "id": "phone",
+          "x": 1015,
+          "y": 1428,
+          "scale": 0.5,
+          "state": "off"
+        },
+        {
+          "id": "box",
+          "x": 150,
+          "y": 1400,
+          "scale": 1.1
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh",
+          "at": 0.35,
+          "gain": 0.22
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-read",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "id": "open-book",
+              "at": 0,
+              "grip": "both",
+              "scale": 1.05,
+              "state": "page-turn",
+              "stateTo": "done",
+              "stateAt": 0.78
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.3,
+              "y": 0.85
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
