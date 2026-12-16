@@ -2,12 +2,11 @@
 // Same storyboard + theme + t always produces the same frame.
 
 import { W, H, GROUND_Y, clamp, lerp, easeInOut, easeOut, sketchLine, roundRectPath, hashStr } from './drawutil.mjs';
-import { drawCharacter, evalActionTrack, endPose, easeOutBack, FACE_PARAMS, blendFaceParams, PROPORTIONS } from './rig.mjs';
+import { drawCharacter, evalActionTrack, endPose, easeOutBack, FACE_PARAMS, blendFaceParams, PROPORTIONS, forwardKinematics, solveTwoBone } from './rig.mjs';
 import { drawBackground, drawProp, drawDiagram } from './library.mjs';
 import { cueAt } from './subtitles.mjs';
 import { cameraAt, computeLayout, charXAt } from './layout.mjs';
-
-const TWO_HAND_PROPS = new Set(['box', 'book', 'open-book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery']);
+import { TWO_HAND_PROPS } from './storyboard.mjs';
 export const TRANSITION_SEC = 0.45;
 
 // Precompute per-scene data the renderer needs repeatedly:
@@ -111,6 +110,113 @@ function evalReach(ch, frac, root) {
   return Object.keys(ik).length ? ik : null;
 }
 
+// Skeleton joints for a character at a scene fraction, computed with
+// the exact pose/FK/IK the renderer draws (reach envelopes included;
+// handshake pairing is a two-character render-time override and is not
+// applied here). QA uses this so held-prop geometry is measured at the
+// real palm position, not a nominal body box.
+export function jointsAt(prep, ch, frac) {
+  const { sceneDur } = prep;
+  const t = frac * sceneDur;
+  const x = charXAt(ch, frac);
+  const ctxMove = { movedPx: (x - ch.x) * ch.facing, scale: ch.scale };
+  const pose = evalActionTrack(ch.track, t, sceneDur, ch.prevPose, ctxMove);
+  if (t > 0.09) {
+    const past = evalActionTrack(ch.track, t - 0.09, sceneDur, ch.prevPose, ctxMove);
+    pose.headTilt += (past.lean - pose.lean) * 0.55;
+  }
+  const root = { x, groundY: GROUND_Y + ch.y, scale: ch.scale, facing: ch.facing };
+  const J = forwardKinematics(pose, root);
+  const ik = evalReach(ch, frac, root);
+  if (ik) {
+    const P = PROPORTIONS, s = ch.scale, f = ch.facing;
+    const apply = (rootJ, midKey, endKey, target, l1, l2, bend) => {
+      if (!target || target.blend <= 0) return;
+      const sol = solveTwoBone(J[rootJ], target, l1 * s, l2 * s, bend);
+      const b = clamp(target.blend, 0, 1);
+      J[midKey] = { x: lerp(J[midKey].x, sol.mid.x, b), y: lerp(J[midKey].y, sol.mid.y, b) };
+      J[endKey] = { x: lerp(J[endKey].x, sol.end.x, b), y: lerp(J[endKey].y, sol.end.y, b) };
+    };
+    apply('shoulderR', 'elbowR', 'handR', ik.handR, P.upperArm, P.forearm, f);
+    apply('shoulderL', 'elbowL', 'handL', ik.handL, P.upperArm, P.forearm, f);
+    apply('hipR', 'kneeR', 'footR', ik.footR, P.thigh, P.shin, -f);
+    apply('hipL', 'kneeL', 'footL', ik.footL, P.thigh, P.shin, -f);
+  }
+  return { J, pose, root, x, ik };
+}
+
+// All hold entries for a character (legacy `hold` unified into holds[]
+// shape), identity = instance ?? id.
+export function holdEntriesOf(ch) {
+  return [
+    ...(ch.hold ? [{ id: ch.hold, instance: null, at: ch.holdAt ?? 0,
+      until: ch.holdUntil ?? null, grip: null, scale: ch.holdScale ?? null,
+      state: ch.holdState ?? null, stateTo: ch.holdStateTo ?? null,
+      stateAt: ch.holdStateAt ?? null, gripOffset: null,
+      release: null, releaseDur: null, legacy: true }] : []),
+    ...(ch.holds ?? []),
+  ].map((h) => ({ ...h, identity: h.instance ?? h.id }));
+}
+
+export const DEFAULT_RELEASE_DUR = 0.12;
+
+// Held / releasing / released prop placements at a scene fraction, in
+// world (design) coordinates — the single geometry source shared by
+// the renderer and QA.
+//   phase 'held':      attached to palm(s) + gripOffset, pop-in scale
+//   phase 'releasing': last releaseDur before until; position/scale
+//                      ease from palm to release {x,y,scale} with a
+//                      small lift arc so it clears table edges
+//   phase 'released':  frac >= until; rests at the release point with
+//                      release.state (identity/size/shading continuous
+//                      with the held prop — same drawProp call shape)
+// A hold without release simply ends at until (legacy behavior).
+export function heldPropsAt(prep, ch, frac, joints = null) {
+  const { J } = joints ?? jointsAt(prep, ch, frac);
+  const out = [];
+  for (const h of holdEntriesOf(ch)) {
+    const at = h.at ?? 0;
+    const until = h.until ?? null;
+    const grip = h.grip ?? (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
+    const baseScale = (h.scale ?? 0.52) * ch.scale;
+    if (frac >= at && (until === null || frac < until)) {
+      const s = popScale(frac, at);
+      if (s <= 0) continue;
+      const anchor = grip === 'both'
+        ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
+        : grip === 'handL' ? J.handL : J.handR;
+      const off = h.gripOffset ?? ch.holdGrip ?? {};
+      const palm = {
+        x: anchor.x + (off.dx ?? 6) * ch.facing * ch.scale,
+        y: anchor.y + (off.dy ?? -4) * ch.scale,
+      };
+      let pos = palm, scale = baseScale * s, phase = 'held';
+      if (h.release && until !== null) {
+        const dur = h.releaseDur ?? DEFAULT_RELEASE_DUR;
+        const start = until - dur;
+        if (frac >= start) {
+          const f = easeInOut(clamp((frac - start) / Math.max(0.01, dur), 0, 1));
+          pos = {
+            x: lerp(palm.x, h.release.x, f),
+            y: lerp(palm.y, h.release.y, f) - Math.sin(f * Math.PI) * 26,
+          };
+          scale = lerp(baseScale, (h.release.scale ?? h.scale ?? 0.52) * ch.scale, f);
+          phase = 'releasing';
+        }
+      }
+      out.push({ h, identity: h.identity, grip, phase, x: pos.x, y: pos.y,
+        scale, state: propStateAt(h, frac), palm });
+    } else if (h.release && until !== null && frac >= until) {
+      out.push({ h, identity: h.identity, grip, phase: 'released',
+        x: h.release.x, y: h.release.y,
+        scale: (h.release.scale ?? h.scale ?? 0.52) * ch.scale,
+        state: h.release.state ?? h.stateTo ?? h.state ?? null,
+        palm: null });
+    }
+  }
+  return out;
+}
+
 // Render one frame. opts: {prevCanvas} for transitions (last frame of the
 // previous scene, same theme), {cues} subtitle cues for this scene.
 export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
@@ -196,6 +302,18 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     };
   }
 
+  // Released props (hand-to-set-down handoff complete) rest in the
+  // scene layer behind characters, at the exact release point the
+  // hand carried them to — no pop, no duplicate scene prop needed.
+  for (const ch of prep.chars) {
+    for (const hp of heldPropsAt(prep, ch, frac)) {
+      if (hp.phase !== 'released') continue;
+      drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
+        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
+          state: hp.state });
+    }
+  }
+
   // characters, smaller (farther) first
   const sorted = [...prep.chars].sort((a, b) => a.scale - b.scale);
   for (const ch of sorted) {
@@ -216,41 +334,24 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
       grip = 'handR';
     }
     // Held props: legacy single `hold` plus `holds[]` for two-prop
-    // beats (book in lap + phone in hand). Each hold: {id, at, until,
-    // grip:'both'|'handR'|'handL', scale, state, stateTo, stateAt}.
-    const holds = [
-      ...(ch.hold ? [{ id: ch.hold, at: ch.holdAt ?? 0, until: ch.holdUntil ?? null,
-        grip: null, scale: ch.holdScale ?? null, state: ch.holdState ?? null,
-        stateTo: ch.holdStateTo ?? null, stateAt: ch.holdStateAt ?? null }] : []),
-      ...(ch.holds ?? []),
-    ].filter((h) => frac >= (h.at ?? 0) && (h.until == null || frac < h.until));
-    for (const h of holds) {
-      const g = h.grip ?? (TWO_HAND_PROPS.has(h.id) ? 'both' : 'handR');
-      if (popScale(frac, h.at ?? 0) > 0.4)
-        grip = grip && grip !== g ? 'both' : g;
+    // beats (book in lap + phone in hand). Geometry (palm anchor,
+    // gripOffset, release blend) comes from heldPropsAt, shared
+    // verbatim with QA.
+    const held = heldPropsAt(prep, ch, frac).filter((hp) => hp.phase !== 'released');
+    for (const hp of held) {
+      if (popScale(frac, hp.h.at ?? 0) > 0.4)
+        grip = grip && grip !== hp.grip ? 'both' : hp.grip;
     }
-    const J = drawCharacter(ctx, pose, root, expressionAt(ch, frac), look, theme, t, frameSeed, {
+    drawCharacter(ctx, pose, root, expressionAt(ch, frac), look, theme, t, frameSeed, {
       ik, grip,
       faceParams: faceParamsAt(ch, frac, sceneDur),
       gaze: gazeAt(ch, frac, prep, x),
     });
 
-    for (const h of holds) {
-      const s = popScale(frac, h.at ?? 0);
-      if (s <= 0) continue;
-      const g = h.grip ?? (TWO_HAND_PROPS.has(h.id) ? 'both' : 'handR');
-      const anchor = g === 'both'
-        ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
-        : g === 'handL' ? J.handL : J.handR;
-      // grip anchor: prop center sits at the palm(s); storyboard may
-      // override via holdGrip {dx,dy} (legacy) or per-hold gripOffset.
-      const off = h.gripOffset ?? ch.holdGrip ?? {};
-      const gdx = (off.dx ?? 6) * ch.facing * ch.scale;
-      const gdy = (off.dy ?? -4) * ch.scale;
-      drawProp(ctx, h.id, theme, anchor.x + gdx, anchor.y + gdy,
-        (h.scale ?? 0.52) * ch.scale * s,
-        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(h.id + ch.id),
-          state: propStateAt(h, frac) });
+    for (const hp of held) {
+      drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
+        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
+          state: hp.state });
     }
   }
 

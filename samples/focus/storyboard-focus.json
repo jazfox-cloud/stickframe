@@ -32,9 +32,9 @@
       "props": [
         {
           "id": "door",
-          "x": 860,
+          "x": 875,
           "y": 1309,
-          "scale": 2.2
+          "scale": 2.1
         },
         {
           "id": "chair",
@@ -44,13 +44,13 @@
         },
         {
           "id": "side-table",
-          "x": 615,
+          "x": 545,
           "y": 1399,
           "scale": 1.3
         },
         {
           "id": "phone",
-          "x": 615,
+          "x": 545,
           "y": 1224,
           "scale": 0.78,
           "state": "off",
@@ -134,9 +134,9 @@
       "props": [
         {
           "id": "door",
-          "x": 860,
+          "x": 875,
           "y": 1309,
-          "scale": 2.2
+          "scale": 2.1
         },
         {
           "id": "chair",
@@ -146,7 +146,7 @@
         },
         {
           "id": "side-table",
-          "x": 615,
+          "x": 545,
           "y": 1399,
           "scale": 1.3
         },
@@ -234,9 +234,9 @@
       "props": [
         {
           "id": "door",
-          "x": 860,
+          "x": 875,
           "y": 1309,
-          "scale": 2.2
+          "scale": 2.1
         },
         {
           "id": "chair",
@@ -246,13 +246,13 @@
         },
         {
           "id": "side-table",
-          "x": 615,
+          "x": 545,
           "y": 1399,
           "scale": 1.3
         },
         {
           "id": "phone",
-          "x": 615,
+          "x": 545,
           "y": 1224,
           "scale": 0.78,
           "state": "lit"
@@ -314,7 +314,7 @@
       ]
     },
     {
-      "_hand": "Beat 4: book left on the chair, phone carried in hand to the door, placed outside (hold ends, phone appears beyond door, screen off), reach to door, relief.",
+      "_hand": "Beat 4 (round2): pull-back reveals door + outside landing area; book left on chair, phone carried in hand, continuous release handoff to a clear landing right of the door frame (release {x:1020,y:1405,scale:0.78,state:off}), held beat on the landed phone, relief. Hand-written fields: all.",
       "narration": "Leave your phone outside the room.",
       "background": "room",
       "transition": "cut",
@@ -325,17 +325,17 @@
           "zoom": 1.42
         },
         "to": {
-          "x": 485,
-          "y": 1108,
-          "zoom": 1.166
+          "x": 590,
+          "y": 1115,
+          "zoom": 0.92
         }
       },
       "props": [
         {
           "id": "door",
-          "x": 860,
+          "x": 875,
           "y": 1309,
-          "scale": 2.2
+          "scale": 2.1
         },
         {
           "id": "chair",
@@ -352,17 +352,9 @@
         },
         {
           "id": "side-table",
-          "x": 615,
+          "x": 545,
           "y": 1399,
           "scale": 1.3
-        },
-        {
-          "id": "phone",
-          "x": 1015,
-          "y": 1428,
-          "scale": 0.5,
-          "state": "off",
-          "appearAt": 0.68
         }
       ],
       "sfx": [
@@ -376,7 +368,7 @@
         {
           "id": "reader",
           "x": 320,
-          "xTo": 640,
+          "xTo": 655,
           "xMoveAt": 0.16,
           "xMoveDur": 0.44,
           "facing": 1,
@@ -408,21 +400,29 @@
             {
               "id": "phone",
               "at": 0,
-              "until": 0.68,
+              "until": 0.72,
               "grip": "handR",
-              "scale": 0.62,
+              "scale": 0.66,
               "state": "lit",
               "stateTo": "off",
-              "stateAt": 0.6
+              "stateAt": 0.68,
+              "release": {
+                "x": 1020,
+                "y": 1405,
+                "scale": 0.78,
+                "state": "off",
+                "surface": "outside-door"
+              },
+              "releaseDur": 0.18
             }
           ],
           "reach": [
             {
               "limb": "handR",
-              "x": 800,
-              "y": 1300,
-              "at": 0.56,
-              "until": 0.78
+              "x": 940,
+              "y": 1340,
+              "at": 0.52,
+              "until": 0.82
             }
           ],
           "gaze": [
@@ -447,22 +447,22 @@
       "transition": "fade",
       "camera": {
         "from": {
-          "x": 485,
-          "y": 1108,
-          "zoom": 1.166
+          "x": 590,
+          "y": 1115,
+          "zoom": 0.92
         },
         "to": {
-          "x": 475,
-          "y": 1168,
-          "zoom": 1.378
+          "x": 560,
+          "y": 1135,
+          "zoom": 1.0
         }
       },
       "props": [
         {
           "id": "door",
-          "x": 860,
+          "x": 875,
           "y": 1309,
-          "scale": 2.2
+          "scale": 2.1
         },
         {
           "id": "chair",
@@ -472,15 +472,15 @@
         },
         {
           "id": "side-table",
-          "x": 615,
+          "x": 545,
           "y": 1399,
           "scale": 1.3
         },
         {
           "id": "phone",
-          "x": 1015,
-          "y": 1428,
-          "scale": 0.5,
+          "x": 1020,
+          "y": 1405,
+          "scale": 0.78,
           "state": "off"
         }
       ],

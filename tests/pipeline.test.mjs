@@ -549,4 +549,148 @@ await ok('focus: seated action family + prop states validate and normalize', () 
 });
 
 
+// ------------------------------------------------- round2 P0 holds QA
+const focusRaw = () => JSON.parse(readFileSync(
+  path.join(ROOT, 'samples/focus/storyboard-focus.json'), 'utf8'));
+const withHoldChange = (changes, scene = 0) => {
+  const sb = focusRaw();
+  Object.assign(sb.scenes[scene].characters[0].holds[0], changes);
+  return sb;
+};
+
+await ok('round2: four hold holes from Codex repro are rejected / QA-fail', () => {
+  assert.ok(errorsOf(withHoldChange({ at: 0.85, until: 0.25 }))
+    .some((e) => /reversed\/empty/.test(e)), 'reversed interval');
+  assert.ok(errorsOf(withHoldChange({ state: 'unsupported' }))
+    .some((e) => /state "unsupported" invalid for prop "open-book"/.test(e)), 'illegal state');
+  assert.ok(errorsOf(withHoldChange({ until: 0.25, stateAt: 0.8, stateTo: 'done' }))
+    .some((e) => /state switch after release/.test(e)), 'switch after release');
+  const grip = withHoldChange({ gripOffset: { dx: 1800, dy: 0 } });
+  assert.deepEqual(errorsOf(grip), [], 'finite gripOffset is schema-valid');
+  const qa = qaStoryboard(normalizeStoryboard(grip), { applyFixes: true });
+  const check = qa.checks.find((c) => c.id === 'held-prop-frame');
+  assert.equal(qa.pass, false);
+  assert.ok(check.failures.length > 0, 'held-prop-frame must fail');
+  assert.match(check.failures[0].detail, /scene 0 character "reader" held prop "open-book"/);
+  assert.match(check.failures[0].detail, /visible range \d+% of prop in frame/);
+});
+
+await ok('round2: cross-object variants (phone state, coffee interval, mug grip)', () => {
+  // phone with a book state; coffee (no states) with any state
+  const sb1 = focusRaw();
+  sb1.scenes[1].characters[0].holds[0].state = 'reading';
+  assert.ok(errorsOf(sb1).some((e) => /invalid for prop "phone"/.test(e)));
+  const mug = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/round2/storyboard-mug-table.json'), 'utf8'));
+  const mugBad = structuredClone(mug);
+  mugBad.scenes[1].characters[0].holds[0].state = 'full';
+  assert.ok(errorsOf(mugBad).some((e) => /prop "coffee" has no state variants/.test(e)));
+  const mugGrip = structuredClone(mug);
+  mugGrip.scenes[1].characters[0].holds[0].gripOffset = { dx: -1600, dy: 0 };
+  const qa = qaStoryboard(normalizeStoryboard(mugGrip), { applyFixes: true });
+  assert.ok(qa.checks.find((c) => c.id === 'held-prop-frame').failures.length > 0);
+  // passing counterparts
+  assert.deepEqual(errorsOf(mug), []);
+  assert.equal(qaStoryboard(normalizeStoryboard(mug), { applyFixes: true }).pass, true);
+  assert.equal(qaStoryboard(normalizeStoryboard(focusRaw()), { applyFixes: true }).pass, true);
+});
+
+await ok('round2: raw-JSON types, hand conflicts, identity, legacy hold', () => {
+  const base = (holds, extra = {}) => ({
+    version: 1, title: 'T',
+    characters: { a: { look: { hair: 'cap', shirt: 'red' } } },
+    scenes: [{ narration: 'One two three four five six.', background: 'plain',
+      characters: [{ id: 'a', x: 400, facing: 1,
+        actions: [{ action: 'idle', at: 0 }], holds, ...extra }] }],
+  });
+  // non-numeric / out-of-range / wrong combos
+  assert.ok(errorsOf(base([{ id: 'phone', at: '0.5' }])).some((e) => /must be a number/.test(e)));
+  assert.ok(errorsOf(base([{ id: 'phone', at: 1.4 }])).some((e) => /outside 0\.\.1/.test(e)));
+  assert.ok(errorsOf(base([{ id: 'phone', scale: -1 }])).some((e) => /scale/.test(e)));
+  assert.ok(errorsOf(base([{ id: 'phone', gripOffset: { dx: 'far' } }])).some((e) => /gripOffset\.dx/.test(e)));
+  assert.ok(errorsOf(base([{ id: 'phone', stateTo: 'lit' }])).some((e) => /requires stateAt/.test(e)));
+  assert.ok(errorsOf(base([{ id: 'phone', release: { x: 700, y: 1200 } }]))
+    .some((e) => /release requires until/.test(e)));
+  // same-hand conflict; both-hands book + phone overlaps both hands
+  assert.ok(errorsOf(base([
+    { id: 'phone', grip: 'handR', at: 0, until: 0.8 },
+    { id: 'coffee', grip: 'handR', at: 0.4 },
+  ])).some((e) => /double-booked/.test(e)));
+  assert.ok(errorsOf(base([
+    { id: 'open-book', grip: 'both', at: 0 },
+    { id: 'phone', grip: 'handL', at: 0.2 },
+  ])).some((e) => /double-booked/.test(e)));
+  // left/right each holding one: legal. Two same-type items with
+  // distinct instances: legal, not conflated. Same item twice: error.
+  assert.deepEqual(errorsOf(base([
+    { id: 'phone', instance: 'phone#a', grip: 'handR', at: 0, state: 'lit' },
+    { id: 'phone', instance: 'phone#b', grip: 'handL', at: 0, state: 'off' },
+  ])), []);
+  assert.ok(errorsOf(base([
+    { id: 'phone', grip: 'handR', at: 0 },
+    { id: 'phone', grip: 'handL', at: 0 },
+  ])).some((e) => /same item "phone" twice/.test(e)));
+  // touching intervals = clean handoff between hands
+  assert.deepEqual(errorsOf(base([
+    { id: 'phone', grip: 'handR', at: 0, until: 0.5 },
+    { id: 'phone', grip: 'handL', at: 0.5 },
+  ])), []);
+  // legacy hold still works and joins occupancy
+  assert.deepEqual(errorsOf(base([], { hold: 'phone', holdAt: 0.2 })), []);
+  assert.ok(errorsOf(base(
+    [{ id: 'coffee', grip: 'handR', at: 0.3 }],
+    { hold: 'phone', holdAt: 0.2 },
+  )).some((e) => /double-booked/.test(e)));
+});
+
+await ok('round2: QA counterexamples pass (exit, both-hands, brief occlusion)', () => {
+  const mk = (scene) => normalizeStoryboard({
+    version: 1, title: 'T',
+    characters: { a: { look: { hair: 'cap', shirt: 'red' } } },
+    scenes: [{ narration: 'One two three four five six seven eight.',
+      background: 'plain', ...scene }],
+  });
+  // expected exit: walks out holding phone
+  const exit = mk({ characters: [{ id: 'a', x: 700, xTo: 1250, facing: 1,
+    actions: [{ action: 'walk', at: 0 }],
+    holds: [{ id: 'phone', grip: 'handR', at: 0, state: 'lit' }] }] });
+  assert.equal(qaStoryboard(exit, { applyFixes: true })
+    .checks.find((c) => c.id === 'held-prop-frame').pass, true);
+  // two hands, one item
+  const both = mk({ characters: [{ id: 'a', x: 480, facing: 1,
+    actions: [{ action: 'sit-read', at: 0 }],
+    holds: [{ id: 'open-book', grip: 'both', at: 0, state: 'reading' }] }] });
+  assert.equal(qaStoryboard(both, { applyFixes: true }).pass, true);
+  // sustained caption occlusion of a held prop fails; brief pass ok
+  const low = (until) => mk({ camera: { from: { x: 540, y: 1250, zoom: 1.3 },
+      to: { x: 540, y: 1250, zoom: 1.3 } },
+    characters: [{ id: 'a', x: 480, facing: 1,
+      actions: [{ action: 'idle', at: 0 }],
+      holds: [{ id: 'open-book', grip: 'both', at: 0, until, state: 'reading',
+        gripOffset: { dx: 0, dy: 460 } }] }] });
+  assert.equal(qaStoryboard(low(0.08), { applyFixes: true })
+    .checks.find((c) => c.id === 'held-prop-caption').pass, true, 'brief occlusion passes');
+  assert.equal(qaStoryboard(low(null), { applyFixes: true })
+    .checks.find((c) => c.id === 'held-prop-caption').pass, false, 'sustained occlusion fails');
+});
+
+await ok('round2: handoff continuity (teleport + duplicate caught, clean passes)', () => {
+  const mug = JSON.parse(readFileSync(
+    path.join(ROOT, 'samples/round2/storyboard-mug-table.json'), 'utf8'));
+  assert.equal(qaStoryboard(normalizeStoryboard(mug), { applyFixes: true })
+    .checks.find((c) => c.id === 'handoff-continuity').pass, true);
+  const teleport = structuredClone(mug);
+  teleport.scenes[1].characters[0].holds[0].release.x = 180;
+  teleport.scenes[1].characters[0].holds[0].releaseDur = 0.02;
+  // hand never goes near x=180; blend is too fast to read as carried
+  const qaT = qaStoryboard(normalizeStoryboard(teleport), { applyFixes: true });
+  assert.ok(qaT.checks.find((c) => c.id === 'held-prop-frame').failures.length > 0 ||
+    qaT.checks.find((c) => c.id === 'handoff-continuity').failures.length > 0);
+  const dup = structuredClone(mug);
+  dup.scenes[1].props.push({ id: 'coffee', x: 665, y: 1235, scale: 0.7, appearAt: 0.62 });
+  const qaD = qaStoryboard(normalizeStoryboard(dup), { applyFixes: true });
+  assert.ok(qaD.checks.find((c) => c.id === 'handoff-continuity')
+    .failures.some((f) => /duplicate|exist once/.test(f.detail)));
+});
+
 console.log(`\n${passed} tests passed`);

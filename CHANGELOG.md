@@ -3,6 +3,29 @@
 All dates are the day the version was frozen/delivered. Cost note for every
 version: **$0 paid API** — local models and deterministic code only.
 
+## round2 P0+A — 2026-12-16 (hold validation/QA + release handoff)
+
+On branch `muse/round2-motion-qa` from `1b6b09d`; frozen branches
+untouched. $0, no remote inference, no web/preview/Workers changes.
+
+- Validator: reversed/empty hold intervals, per-prop state enums
+  (`PROP_STATES`), state switch after release, non-numeric/out-of-
+  range fields, same-hand conflicts and same-item duplication
+  (identity = `instance ?? id`) are explicit repair-feeding errors.
+  Legacy `hold`, legal defaults, left/right one item each preserved.
+- QA 13 checks: `held-prop-frame` (real palm/camera projection,
+  scene/character/prop/frac/visible-range), `held-prop-caption`
+  (sustained ≥0.3s fails, brief pass-behind passes),
+  `handoff-continuity` (teleport/size/disappear/duplicate).
+  Event sampling ±1 frame at pickup/switch/release/let-go.
+- A: generic `release {x,y,scale,state,surface}` + `releaseDur`
+  continuous hand-to-set-down handoff. Focus scene 4 recomposed
+  (landing clear of door frame, readable beat); mug→table second
+  storyboard. Spec + capability table: `docs/round2-hold-handoff.md`.
+- 37 tests pass (32 + 5 round2). B/C/P1 pending, not implemented.
+- Voice appendix: 05 passes here; 07 silent-audio reproduced
+  (recorded only, narration unchanged).
+
 ## focus-round — 2026-12-16 (Muse visuals/narration, on v3.0.1-frozen)
 
 Comparison video for the supplied 5-sentence script (hand-authored
