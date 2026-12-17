@@ -85,3 +85,22 @@ for(const {id,lines} of templates)test(id+' validates at 24 and 30 fps and draws
     }
   });
 });
+test('Pages build includes the real mobile icons and rejects regressions in isolation and host rules',()=>{
+  const bytes=name=>readFileSync(new URL(name,root));
+  for(const n of [16,32,180]){
+    const data=bytes(n===180?'apple-touch-icon.png':'favicon-'+n+'.png');
+    assert.equal(data.readUInt32BE(16),n);
+    assert.equal(data.readUInt32BE(20),n);
+  }
+  const ico=bytes('favicon.ico');
+  assert.equal(ico.readUInt16LE(2),1);
+  assert.equal(ico.readUInt16LE(4),3);
+  [16,32,48].forEach((size,i)=>{
+    assert.equal(ico[6+16*i],size);
+    assert.equal(ico.readUInt32BE(ico.readUInt32LE(18+16*i)+16),size);
+  });
+  assert.ok(read('_headers').includes('Cross-Origin-Embedder-Policy: require-corp'));
+  assert.ok(read('_headers').includes('Cross-Origin-Opener-Policy: same-origin'));
+  assert.equal(read('_redirects').trim(),process.env.KIT_PUBLIC==='1'?
+    ['stickmankit.pages.dev','www.stickmankit.com'].map(h=>'https://'+h+'/* https://stickmankit.com/:splat 301').join('\n'):'');
+});
