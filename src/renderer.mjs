@@ -351,13 +351,21 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     drawDiagram(ctx, el, theme, progress, t, frameSeed);
   }
 
+  // A support under a resting prop is already in frame at t=0.
+  const supports = new Set(prep.chars.flatMap(c => holdEntriesOf(c).map(h => h.pickup?.surface)));
+  function stagedProp(pi,p) {
+    const s = !p.appearAt && supports.has(p.id) ? 1 : popScale(frac, p.appearAt);
+    if (s <= 0) return;
+    const pp = propPos(p, frac), fix = layout.props[pi], si = propStateInfoAt(p, frac);
+    const top = p.contents?.findLast(o => frac >= (o.at ?? 0) && frac < o.until);
+    drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, {
+      flip:p.flip, t, frameSeed, seed:hashStr(p.id + p.x),
+      state:si.state, stateFrom:si.from, stateBlend:si.blend,
+      contents:p.contents ? top ?? null : undefined
+    });
+  }
   for (const [pi, p] of scene.props.entries()) {
-    if (p.behind === false) continue;
-    const s = popScale(frac, p.appearAt);
-    if (s <= 0) continue;
-    const pp = propPos(p, frac);
-    const fix = layout.props[pi];
-    const si = propStateInfoAt(p, frac); drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: si.state, stateFrom: si.from, stateBlend: si.blend });
+    if (p.behind !== false) stagedProp(pi,p);
   }
 
   // V2 handshake pairing: when two characters run the handshake action in
@@ -442,11 +450,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
 
   for (const [pi, p] of scene.props.entries()) {
     if (p.behind !== false) continue;
-    const s = popScale(frac, p.appearAt);
-    if (s <= 0) continue;
-    const pp = propPos(p, frac);
-    const fix = layout.props[pi];
-    const si = propStateInfoAt(p, frac); drawProp(ctx, p.id, theme, pp.x + (fix?.dx ?? 0), pp.y + (fix?.dy ?? 0), p.scale * s, { flip: p.flip, t, frameSeed, seed: hashStr(p.id + p.x), state: si.state, stateFrom: si.from, stateBlend: si.blend });
+    stagedProp(pi,p);
   }
 
   ctx.restore(); // camera

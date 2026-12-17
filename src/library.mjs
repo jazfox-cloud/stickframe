@@ -808,8 +808,8 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       PO([[-92, 96], [92, 96], [112, 118], [-112, 118]], P.orange, 30);
       L(-92, 96, 92, 96, 31);
       if (propState === 'open') {
-        // dark doorway, panel swung toward viewer-left, light spill
-        B(-62, -96, 124, 192, 6, theme.fillProps ? '#33404f' : theme.inkSoft, 1);
+        // Light opening keeps passing silhouettes readable against the doorway.
+        B(-62, -96, 124, 192, 6, theme.fillProps ? '#b0d3d9' : '#e8e8e8', 1);
         PO([[-62, -96], [-118, -64], [-118, 104], [-62, 96]], P.brown, 2);
         B(-104, -44, 34, 58, 4, P.orange, 3);
         BL(-72, 8, 9, 9, P.yellow, 4);
@@ -1241,10 +1241,10 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
     // new state fades in (closing/opening reads as motion).
     ctx.save(); ctx.globalAlpha = 1 - stateBlend;
     drawProp(ctx, id, theme, x, y, scale * (1 - 0.12 * Math.sin(stateBlend * Math.PI)),
-      { flip, t, frameSeed, seed, state: stateFrom });
+      { flip, t, frameSeed, seed, state: stateFrom, contents:opts.contents });
     ctx.restore();
     ctx.save(); ctx.globalAlpha = stateBlend;
-    drawProp(ctx, id, theme, x, y, scale, { flip, t, frameSeed, seed, state });
+    drawProp(ctx, id, theme, x, y, scale, { flip, t, frameSeed, seed, state, contents:opts.contents });
     ctx.restore();
     return;
   }
@@ -1272,7 +1272,17 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
     }
     propOverlay(ctx, id, theme, t, frameSeed, seed, 'post', state);
   } else {
-    propDraw(ctx, id, theme, t, frameSeed, seed, state);
+    // A tracked container has no decorative "full" blobs. Only show a
+    // clipped glimpse of the actual item, and only when explicitly full.
+    const tracked = (id === 'box' || id === 'tote-bag') && opts.contents !== undefined;
+    propDraw(ctx, id, theme, t, frameSeed, seed, tracked && state === 'full' ? 'open' : state);
+    if (tracked && state === 'full' && opts.contents) {
+      const o = opts.contents, rim = id === 'box' ? -14 : -36;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(-69,rim-98,138,102); ctx.clip();
+      drawProp(ctx,o.id,theme,0,rim-19,.52,{t,frameSeed,seed:hashStr(o.item),flip:o.flip,state:o.state});
+      ctx.restore();
+    }
     // procedural fallback has no SVG base to overlay; phone state
     // still applies on top of the procedural drawing
     if (id === 'phone' && state) propOverlay(ctx, id, theme, t, frameSeed, seed, 'post', state);

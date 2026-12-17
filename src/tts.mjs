@@ -225,8 +225,8 @@ export async function synthesize(text, outWavPath, opts = {}) {
   const chunks = chunkText(text);
   const parts = [];
   let sampleRate = 24000;
-  const gen = async (chunk) => {
-    const audio = await model.generate(chunk, { voice, speed });
+  const gen = async (chunk, rate = speed) => {
+    const audio = await model.generate(chunk, { voice, speed: rate });
     sampleRate = audio.sampling_rate;
     let pk = 0;
     for (let i = 0; i < audio.audio.length; i++) {
@@ -237,7 +237,14 @@ export async function synthesize(text, outWavPath, opts = {}) {
     return { samples: audio.audio, peak: pk };
   };
   for (const chunk of chunks) {
-    let { samples: part, peak: partPeak } = await gen(chunk);
+    // On CPU fp16 a specific phoneme duration can yield all zeros or
+    // NaNs. Retry locally once with identical words before splitting.
+    let result = await gen(chunk);
+    if (result.peak < 0.001 && speed === 1) {
+      console.warn('[tts] silent output, retrying locally at 1.02x');
+      result = await gen(chunk, 1.02);
+    }
+    let { samples: part, peak: partPeak } = result;
     if (!(partPeak >= 0.001)) {
       // Kokoro occasionally returns silence for particular phoneme
       // sequences in longer clauses. Generic recovery: split the clause
@@ -247,6 +254,7 @@ export async function synthesize(text, outWavPath, opts = {}) {
         const sub = [];
         for (const piece of pieces) {
           const r = await gen(piece.endsWith('.') || piece.endsWith(',') ? piece : piece + '.');
+          if (r.peak < 0.001) throw new Error('synthesize: model produced silent clause');
           if (sub.length) sub.push(new Float32Array(Math.round(0.12 * sampleRate)));
           sub.push(r.samples);
         }
@@ -259,6 +267,7 @@ export async function synthesize(text, outWavPath, opts = {}) {
     if (parts.length) {
       parts.push(new Float32Array(Math.round(CHUNK_GAP_SEC * sampleRate)));
     }
+    if (!part.some(v => Math.abs(v) >= 0.001)) throw new Error('synthesize: model produced silent audio');
     parts.push(part);
   }
 

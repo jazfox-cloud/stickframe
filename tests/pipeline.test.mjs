@@ -968,4 +968,51 @@ await ok('round3 C: yield + doorway pass both directions, listen-then-respond', 
   assert.throws(() => validateStoryboard(wrongDir, CATALOGS), /not leftward|actually cross/);
 });
 
+await ok('retrieval cannot use an unregistered instance to bypass the storage ledger', () => {
+  const b=round3('store-retrieve-give');
+  b.scenes=[b.scenes[1]];
+  const scene=b.scenes[0],h=scene.characters[0].holds[0];
+  scene.characters.splice(1);
+  delete h.transfer;delete h.until;delete h.item;
+  Object.assign(h,{id:'key',instance:'fresh'});
+  assert.throws(()=>validateStoryboard(b,CATALOGS),/registered item/);
+});
+await ok('pickup must finish before the release starts', () => {
+  const b=round3('pickup');
+  b.scenes[0].characters[0].holds[0].releaseDur=.48;
+  assert.throws(()=>validateStoryboard(b,CATALOGS),/before release starts/);
+});
+await ok('opening must finish before retrieval and stay open during the lift', () => {
+  for(const props of [{stateAt:.32},{state:'open',stateTo:'closed',stateAt:.39}]){
+    const b=round3('store-retrieve-give');
+    Object.assign(b.scenes[1].props[0],props);
+    assert.throws(()=>validateStoryboard(b,CATALOGS),/fully open/);
+  }
+});
+await ok('tracked contents are visible only as the real item inside the open rim', async()=>{
+  const {createCanvas,Path2D}=await import('@napi-rs/canvas');
+  const {setPath2D}=await import('../src/library.mjs');
+  const {renderFrame,prepareScene}=await import('../src/renderer.mjs');
+  setPath2D(Path2D);
+  const board=normalizeStoryboard(roundB('store'));
+  const pixels=(s,f)=>{
+    const c=createCanvas(1080,1920);
+    renderFrame(c.getContext('2d'),prepareScene(s,3),board.characters,3*f,getTheme('color'),7);
+    return createHash('sha256').update(c.data()).digest('hex');
+  };
+  for(const s of board.scenes){
+    const bin=s.props.find(p=>p.contents);
+    assert.equal(bin.contents[0].id,s.characters[0].holds[0].id);
+    const empty=structuredClone(s);
+    empty.props.find(p=>p.contents).contents=[];
+    assert.equal(pixels(s,.35),pixels(empty,.35));
+    assert.notEqual(pixels(s,.96),pixels(empty,.96));
+    for(const sc of [s,empty]){
+      const p=sc.props.find(p=>p.contents);
+      p.state='closed';p.stateTo=null;
+    }
+    assert.equal(pixels(s,.96),pixels(empty,.96));
+  }
+});
+
 console.log(`\n${passed} tests passed`);

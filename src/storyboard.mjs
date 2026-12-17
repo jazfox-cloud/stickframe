@@ -437,6 +437,8 @@ export function validateStoryboard(sb, catalogs) {
             err(`${what} pickup.at=${tAt} must be after at=${atF} — the item must rest visible before the hand arrives (early disappearance / pop-in is not a pickup)`);
           if (untilF !== null && start + tDur >= untilF)
             err(`${what} ${kind} must finish before until=${untilF} (${kind}.at+dur=${start}+${tDur}) — leave time to carry/set down`);
+          if (h.release && untilF !== null && start + tDur > untilF - (h.releaseDur ?? DEFAULT_RELEASE_DUR) + 1e-9)
+            err(what + ' ' + kind + ' must finish before release starts');
           if (start + tDur > 1)
             err(`${what} ${kind}.at+dur=${start}+${tDur} runs past the scene end`);
           if (take.state != null) {
@@ -455,6 +457,8 @@ export function validateStoryboard(sb, catalogs) {
         if ((h.pickup || h.retrieve) && h.fromTransfer)
           err(`${what} fromTransfer hold cannot also pickup/retrieve — the giver already has the item in hand`);
         if (h.retrieve) {
+          if (!h.item || !Object.hasOwn(items,h.item))
+            err(what + ' retrieve requires a registered item to verify storage history');
           if (typeof h.retrieve.from !== 'string' || !h.retrieve.from)
             err(`${what} retrieve.from must be the container identity (scene prop instance/item id) the item was stored into`);
           if (retrieveAt !== null && Math.abs(retrieveAt - atF) > 0.001)
@@ -518,7 +522,7 @@ export function validateStoryboard(sb, catalogs) {
         err(`${at} character "${ch.id}" holds must be an array, got ${typeName(ch.holds)}`);
       for (const h of Array.isArray(ch.holds) ? ch.holds : []) {
         if (!isPlainObject(h)) { err(`${at} character "${ch.id}" holds entries must be objects`); continue; }
-        addHold(`${at} character "${ch.id}" holds "${h.instance ?? h.id}"`, h);
+        addHold(`${at} character "${ch.id}" holds "${h.instance ?? h.item ?? h.id}"`, h);
       }
       // Same-hand conflicts + same-item duplication over overlapping
       // intervals [at, until). Touching intervals (until == next at)
@@ -587,6 +591,12 @@ export function validateStoryboard(sb, catalogs) {
           if ((container.appearAt ?? 0) >= rAt)
             err(`${what}: container "${h.retrieve.from}" only appears at ${container.appearAt} — it must be visible before retrieval at ${rAt}`);
           const cState = stateAtFrac(container, rAt);
+          const change = container.stateAt ?? 0;
+          const end = rAt + (h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR);
+          if ((container.stateTo && !['open','full'].includes(container.state) &&
+              change + (container.stateDur ?? DEFAULT_STATE_DUR) > rAt + 1e-9) ||
+              (container.stateTo === 'closed' && change < end - 1e-9))
+            err(what + ' container must be fully open for the entire retrieval');
           if (!['open', 'full'].includes(cState))
             err(`${what}: container "${h.retrieve.from}" is "${cState ?? 'stateless'}" at retrieve time ${rAt} — open it first (state/stateTo "open" before ${rAt}); retrieving through a closed container is not allowed`);
         }
@@ -838,13 +848,41 @@ export function normalizeStoryboard(sb) {
   const itemState = Object.create(null); // last known end state per item, for inheritance
   // Resolve inheritance by appearance time, independent of drawing order.
   const states = new Map();
+  // Derive the visible top item from validated events, never from a
+  // client-supplied contents list. Keep stored objects out of scene.props.
+  const stored = new Map(), contents = new Map();
   for (const scene of sb.scenes) {
+    const events = scene.characters.flatMap(c => c.holds ?? []).filter(h => h.item)
+      .flatMap(h => [
+        ...(h.retrieve ? [{ at:h.at, bin:h.retrieve.from, h, take:true }] : []),
+        ...(h.release?.into ? [{ at:h.until, bin:h.release.into, h }] : [])
+      ]).sort((a,b) => a.at-b.at);
+    const bins = new Map();
+    for (const p of scene.props ?? []) {
+      const bin = p.instance ?? p.item ?? p.id;
+      if (!CONTAINER_PROPS.includes(items[p.item]?.prop ?? p.id)) continue;
+      const list = [...stored.values()].filter(o => o.bin === bin).map(o => ({...o,until:1}));
+      if (list.length || events.some(e => e.bin === bin)) contents.set(p,list);
+      bins.set(bin,list);
+    }
     const appearances = [...(scene.props ?? []), ...(scene.characters ?? []).flatMap(c => c.holds ?? [])];
     appearances.sort((a,b) => (a.at ?? a.appearAt ?? 0) - (b.at ?? b.appearAt ?? 0));
     for (const o of appearances) if (o.item) {
       const state = o.state ?? itemState[o.item] ?? null;
       states.set(o, state);
       itemState[o.item] = o.release?.state ?? o.stateTo ?? state;
+    }
+    for (const {bin,h,at,take} of events) {
+      if (take) {
+        const old = bins.get(bin)?.find(o => o.item === h.item && o.until === 1);
+        if (old) old.until = at;
+        stored.delete(h.item);
+      } else {
+        const item = {bin,item:h.item,id:items[h.item]?.prop ?? h.id,
+          state:h.release.state ?? h.stateTo ?? states.get(h),flip:h.flip ?? items[h.item]?.flip ?? false};
+        stored.set(h.item,item);
+        bins.get(bin)?.push({...item,at,until:1});
+      }
     }
   }
   const fillItem = (o) => {
@@ -882,7 +920,7 @@ export function normalizeStoryboard(sb) {
       props: (sc.props ?? []).map((p) => {
         const f = fillItem(p);
         return {
-          x: 540, y: 1200, appearAt: 0, ...p,
+          x: 540, y: 1200, appearAt: 0, ...p, contents: contents.get(p),
           id: f.id, item: f.item, scale: f.scale ?? 1, flip: f.flip,
           x: resolveX(p.x),
           xTo: p.xTo !== undefined ? resolveX(p.xTo) : null,
