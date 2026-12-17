@@ -1,7 +1,7 @@
 import {mkdir,copyFile,writeFile,readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
-const target=process.argv.includes('--static')?'studio-static':'dist';
+const target=process.argv.includes('--kit')?'kit-static':process.argv.includes('--static')?'studio-static':'dist';
 for(const dir of [target,target+'/src'])await mkdir(dir,{recursive:true});
 const put=(file,name)=>copyFile(file,target+'/'+name);
 for(const name of ['index.html','studio.css','mark.svg'])await put('preview/'+name,name);

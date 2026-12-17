@@ -547,17 +547,21 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     },
   });
   ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.scale(cam.zoom, cam.zoom);
-  ctx.translate(-cam.x, -cam.y);
+  if (opts.stage) {
+    opts.stage.world(ctx,prep,theme,t);
+  } else {
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-cam.x, -cam.y);
 
-  // parallax: far/mid background layers counter-translate against camera
-  // movement so they drift slower than the stage (depth cue)
-  for (const [layer, factor] of [['far', 0.28], ['mid', 0.62], ['near', 1]]) {
-    ctx.save();
-    ctx.translate((cam.x - 540) * (1 - factor), (cam.y - 960) * (1 - factor) * 0.55);
-    drawBackground(ctx, scene.background, theme, t, frameSeed, layer, prep.occupied);
-    ctx.restore();
+    // parallax: far/mid background layers counter-translate against camera
+    // movement so they drift slower than the stage (depth cue)
+    for (const [layer, factor] of [['far', 0.28], ['mid', 0.62], ['near', 1]]) {
+      ctx.save();
+      ctx.translate((cam.x - 540) * (1 - factor), (cam.y - 960) * (1 - factor) * 0.55);
+      drawBackground(ctx, scene.background, theme, t, frameSeed, layer, prep.occupied);
+      ctx.restore();
+    }
   }
 
   if (scene.diagram) {
@@ -575,6 +579,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
       el.angle=rotationAt(prep.spin,t);
       el.turning=t<prep.spin.ramp?!!(prep.spin.v0||prep.spin.v1):!!prep.spin.v1;
     }
+    opts.stage?.placeDiagram?.(prep,el);
     drawDiagram(ctx, el, theme, progress, t, frameSeed);
   }
 
@@ -666,7 +671,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
           popScale(frac, hp.h.at ?? 0) > 0.4)
         grip = grip && grip !== hp.grip ? 'both' : hp.grip;
     }
-    drawCharacter(ctx, pose, root, expressionAt(ch, frac), look, theme, t, frameSeed, {
+    if (!opts.stage?.actor(ctx, prep, ch, jf, theme, t)) drawCharacter(ctx, pose, root, expressionAt(ch, frac), look, theme, t, frameSeed, {
       ik, grip,
       faceParams: faceParamsAt(ch, frac, sceneDur),
       gaze: gazeAt(ch, frac, prep, x),
@@ -719,6 +724,11 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
   }
 
   ctx.restore(); // camera
+  if (opts.stage) {
+    opts.stage.overlay(ctx,scene,theme,t,opts.cues && cueAt(opts.cues,t));
+    ctx.restore();
+    return;
+  }
 
   // ---- on-screen text (screen space) ----
   if (scene.text?.content) {

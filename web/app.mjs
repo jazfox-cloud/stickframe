@@ -23,6 +23,7 @@ import { W, H } from '../src/drawutil.mjs';
 
 const CATALOGS = { backgrounds: BACKGROUNDS, props: PROPS, diagrams: DIAGRAMS };
 const studio = !!document.getElementById('form');
+const kit = document.body.hasAttribute('data-kit') ? await import('/kit.mjs') : null;
 const FPS = 30;
 const SCENE_GAP = 0.32; // matches src/export.mjs
 const TAIL = 0.45;      // matches src/export.mjs
@@ -44,6 +45,7 @@ function pending(){
   $('exportBtn').disabled=busy||draftPending||!timeline;
   $('ttsBtn').disabled=busy||draftPending||!timeline||!$('voiceSel').value||timeline.scenes.every(s=>s.audio);
   for(const edit of document.querySelectorAll('#sceneList button:last-child'))edit.disabled=draftPending;
+  kit?.sync(busy,draftPending,timeline);
 }
 
 let sb = null;              // normalized storyboard
@@ -215,6 +217,7 @@ function rebuildTimeline() {
       return li;
     }));
   }
+  kit?.strip(timeline, rawBoard, styleId);
   $('scrub').max = timeline.total.toFixed(2);
   $('scrub').disabled = false;
   $('playBtn').disabled = false;
@@ -252,6 +255,11 @@ function drawFrameInto(c, t) {
   const i = sceneAt(Math.min(t, timeline.total - 1e-4));
   const entry = timeline.scenes[i];
   const local = Math.min(Math.max(t - entry.start, 0), entry.sceneDur - 1e-4);
+  if(kit?.wide()){
+    renderFrame(c,entry.prep,sb.characters,local,theme,Math.floor(t*FPS),
+      {stage:kit.wideStage,cues:kit.captions()?entry.cues:null});
+    return;
+  }
   let prev = null;
   if (i > 0 && entry.scene.transition !== 'cut') {
     const key = `${timelineVersion}|${styleId}|${i}`;
@@ -264,7 +272,7 @@ function drawFrameInto(c, t) {
     prev = prevCanvas;
   }
   renderFrame(c, entry.prep, sb.characters, local, theme,
-    Math.floor(t * FPS), { cues: entry.cues, prevCanvas: prev });
+    Math.floor(t * FPS), { cues: kit&&!kit.captions()?null:entry.cues, prevCanvas: prev });
 }
 
 function drawAt(t) {
@@ -277,6 +285,7 @@ function drawAt(t) {
       current.setAttribute('aria-current','true');
     }
   }
+  if(kit) return kit.position(t,timeline.total,sceneAt(t));
   $('scrub').value = t.toFixed(2);
   $('timeLabel').textContent = `${t.toFixed(1)} / ${timeline.total.toFixed(1)}s`;
 }
@@ -421,6 +430,7 @@ function startPlayback(from,end=timeline?.total) {
   playStartedAt = performance.now();
   playing = true;
   $('playBtn').textContent = '⏸ Pause';
+  kit?.transport(true);
   scheduleAudio(from,end);
   cancelAnimationFrame(rafId);
   const tick = () => {
@@ -443,6 +453,7 @@ function stopPlayback() {
   cancelAnimationFrame(rafId);
   stopScheduled();
   $('playBtn').textContent = '▶ Play';
+  kit?.transport(false);
 }
 
 // ---------------------------------------------------------------------- TTS
@@ -555,7 +566,7 @@ async function synthesizeAll() {
     if(studio&&e.message==='Voice stopped'){
       $('voiceSel').value='';rebuildTimeline();status.textContent='Voice stopped. Export with sound effects or choose a voice to retry.';return false;
     }
-    if(studio){status.dataset.failure=String(e.message||e).slice(0,200);status.textContent='Voice download or synthesis failed. Retry Add voice or select No voice to export with sound effects.';return false;}
+    if(studio){status.dataset.failure=String(e.message||e).slice(0,200);status.textContent='Voice download or synthesis failed. Retry narration or select No voice to export with sound effects.';return false;}
     status.textContent = `✗ TTS failed: ${e.message ?? e}\n` +
       'Check network (first run downloads the model from Hugging Face) and ' +
       'try Chrome if this browser lacks WebGPU/WASM support. ' +
@@ -602,7 +613,8 @@ async function mixAudioOffline() {
 async function exportMp4() {
   if (!timeline) return;
   const started=performance.now(),lite=studio&&$('quality').value==='lite';
-  const width=lite?720:W,height=lite?1280:H,fps=lite?24:FPS;
+  const [baseW,baseH]=kit?.wide()?[H,W]:[W,H];
+  const width=lite?baseW*2/3:baseW,height=lite?baseH*2/3:baseH,fps=lite?24:FPS;
   const status = $('exportStatus');
   const progress = $('exportProgress');
   const hasVoice = timeline.scenes.some((s) => s.audio);
@@ -626,7 +638,7 @@ async function exportMp4() {
       : Object.assign(document.createElement('canvas'), { width,height });
     const rctx = renderCanvas.getContext('2d', { alpha: false });
 
-    rctx.scale(width/W,height/H);
+    rctx.scale(width/baseW,height/baseH);
     output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
 
     const videoCodecs = output.format.getSupportedVideoCodecs();
@@ -712,7 +724,7 @@ async function exportMp4() {
     if(!studio)setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     progress.value = 1;
     status.textContent =
-      `MP4 ready · ${width}p · ${name} — ${(blob.size / 1048576).toFixed(1)} MB, ` +
+      `MP4 ready · ${Math.min(width,height)}p · ${name} — ${(blob.size / 1048576).toFixed(1)} MB, ` +
       `${timeline.total.toFixed(1)}s, ${videoCodec}${audioCodec ? ` + ${audioCodec}` : ' (silent)'}` +
       `${hasVoice ? '' : ' · no voice'}.`;
   } catch (e) {
@@ -760,8 +772,9 @@ async function run(fn){
   clearDownload();
   const controls=document.querySelectorAll('form button,form textarea,select,#sample,#focus,#ttsBtn,#exportBtn,#sfxToggle');
   controls.forEach(el=>el.disabled=true);
+  kit?.sync(true,draftPending,timeline);
   try{await fn();}
-  catch(e){$('message').textContent=e.message||'Please try again.';}
+  catch(e){$(kit&&$('exportDialog').open?'exportStatus':'message').textContent=e.message||'Please try again.';}
   finally{
     busy=false;
     $('sceneList').inert=false;
@@ -776,7 +789,7 @@ async function showBoard(raw,source){
   $('ttsStatus').textContent='';
   $('message').textContent='';
   $('ttsBtn').disabled=$('exportBtn').disabled=true;
-  playhead=Math.min(1.4,timeline.scenes[0].sceneDur/2);
+  playhead=kit?0:Math.min(1.4,timeline.scenes[0].sceneDur/2);
   drawAt(playhead);
   stats.openTime??=seconds(0);metrics();
 }
@@ -790,13 +803,14 @@ async function initStudio(){
   $('quality').onchange=clearDownload;
   $('skipVoice').onclick=async()=>{(await import('/speech.mjs')).stopVoice();};
   function draftChanged(){
+    if(kit)stopPlayback();
     pending();
     clearDownload();
     $('ttsStatus').textContent='';
-    $('message').textContent=draftPending?'Apply this script with Animate five scenes before editing or exporting.':'';
+    $('message').textContent=draftPending?(kit?'Animate your changes to update the preview.':'Apply this script with Animate five scenes before editing or exporting.'):'';
   }
   $('script').oninput=draftChanged;
-  const examples={
+  const examples=kit?{}:{
     fillScript:
       "A phone lights up beside your book.\nYou read one message and lose your place.\nYour brain needs to find the thread again.\nLeave your phone outside the room.\nNow read a whole page without stopping.",
     keys:
@@ -829,6 +843,7 @@ async function initStudio(){
       if(!setStoryboard(revised,'Edited'))throw Error('Check the wording and try again.');
       if(copy===previous||revised.scenes.length===5)$('script').value=lines(revised);
       applied=$('script').value.trim();
+      kit?.setLines(lines(revised));
       pending();
       $('editDialog').close();
       $('editError').textContent='';
@@ -851,8 +866,10 @@ async function initStudio(){
       $('message').textContent=review.length?
         'Review the visuals in '+(review.length===1?'scene ':'scenes ')+review.join(', ')+'. See the scene list below.':
         'Five scenes ready. Use Edit for titles, actions and props.';
-      if($('voiceSel').value)await synthesizeAll();
+      if(kit)$('message').textContent='Use the pencil on a scene to edit its actions and props.';
+      if($('voiceSel').value && !await synthesizeAll())return;
       playhead=0;drawAt(0);
+      if(kit){kit.showPlayer();startPlayback(0)}
     });
   };
   if($('ask')) $('ask').onclick=()=>{
@@ -877,7 +894,7 @@ async function initStudio(){
       return res.json();
     });
   }
-  $('style').onchange=()=>{clearDownload();styleId=$('style').value;prevCanvasKey='';drawAt(playhead);};
+  $('style').onchange=()=>{clearDownload();styleId=$('style').value;prevCanvasKey='';kit?.strip(timeline,rawBoard,styleId);drawAt(playhead);};
   $('voiceSel').onchange=()=>{stopPlayback();clearDownload();$('ttsStatus').textContent='';rebuildTimeline();pending();};
   $('sfxToggle').onchange=()=>{stopPlayback();clearDownload();};
   $('ttsBtn').onclick=()=>run(synthesizeAll);
@@ -897,7 +914,13 @@ async function initStudio(){
     await exportMp4();
   });
   $('exportCancelBtn').onclick=()=>{exportCancelled=true;};
-  $('fillScript').click();
+  if(kit){
+    const initial=kit.bind({stopPlayback,clearDownload,fromScript,
+      redraw(){prevCanvasKey='';kit.strip(timeline,rawBoard,styleId);drawAt(playhead);pending()},
+      seek(i){if(timeline&&!busy){stopPlayback();playhead=timeline.scenes[i].start+.35;drawAt(playhead)}}
+    });
+    await run(async()=>showBoard(fromScript(initial),'Script'));
+  }else $('fillScript').click();
 }
 
 wire();
