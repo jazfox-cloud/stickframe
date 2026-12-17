@@ -1305,10 +1305,10 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
     // new state fades in (closing/opening reads as motion).
     ctx.save(); ctx.globalAlpha = 1 - stateBlend;
     drawProp(ctx, id, theme, x, y, scale * (1 - 0.12 * Math.sin(stateBlend * Math.PI)),
-      { ...opts, flip, t, frameSeed, seed, state: stateFrom });
+      { ...opts, flip, t, frameSeed, seed, state: stateFrom, stateFrom: null, stateBlend: 1 });
     ctx.restore();
     ctx.save(); ctx.globalAlpha = stateBlend;
-    drawProp(ctx, id, theme, x, y, scale, { ...opts, flip, t, frameSeed, seed, state });
+    drawProp(ctx, id, theme, x, y, scale, { ...opts, flip, t, frameSeed, seed, state, stateFrom: null, stateBlend: 1 });
     ctx.restore();
     return;
   }

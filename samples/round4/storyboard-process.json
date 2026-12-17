@@ -120,7 +120,7 @@
     },
     {
       "_hand": "Next scene keeps the wet-soil end state (level authored = earned endLevel).",
-      "narration": "The soil stays dark after the watering stops.",
+      "narration": "Now the soil is dark and wet.",
       "background": "room",
       "transition": "cut",
       "camera": {
