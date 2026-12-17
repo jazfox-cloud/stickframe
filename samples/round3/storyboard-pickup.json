@@ -1,0 +1,259 @@
+{
+  "version": 1,
+  "title": "Pick It Up, Put It Down",
+  "_handWritten": "ALL fields hand-authored (round3 A). Same-scene pickup: key rests on side-table, hand contact at 0.34, lift, carry, set down; mug reuses the identical mechanism. No statistics.",
+  "characters": {
+    "ana": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    },
+    "ben": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue"
+      }
+    }
+  },
+  "items": {
+    "key1": {
+      "prop": "key",
+      "scale": 0.62,
+      "flip": false
+    },
+    "mug1": {
+      "prop": "coffee",
+      "scale": 0.58,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Key rests left on table; reach arrives, contact 0.34, lift to palm, walk right, release right end 0.9. One key throughout.",
+      "narration": "Pick up the key, carry it over, and set it down.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 720,
+          "y": 1360,
+          "scale": 1.3
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 520,
+          "xTo": 640,
+          "xMoveAt": 0.54,
+          "xMoveDur": 0.18,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "walk",
+              "at": 0.54
+            },
+            {
+              "action": "idle",
+              "at": 0.74
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.6
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0,
+              "until": 0.9,
+              "grip": "handR",
+              "pickup": {
+                "x": 630,
+                "y": 1190,
+                "at": 0.34,
+                "dur": 0.18,
+                "surface": "side-table"
+              },
+              "release": {
+                "x": 820,
+                "y": 1190,
+                "surface": "side-table"
+              },
+              "releaseDur": 0.18,
+              "gripOffset": {
+                "dx": 10,
+                "dy": -80
+              }
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 630,
+              "y": 1190,
+              "at": 0.16,
+              "until": 0.54
+            },
+            {
+              "limb": "handR",
+              "x": 820,
+              "y": 1190,
+              "at": 0.74,
+              "until": 0.94
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.8,
+              "y": 0.45
+            },
+            {
+              "at": 0.7,
+              "x": 0.9,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Mug reuse of pickup mechanism, identical timing/geometry.",
+      "narration": "Now the mug: same pickup, same table, no cut.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 720,
+          "y": 1360,
+          "scale": 1.3
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 520,
+          "xTo": 640,
+          "xMoveAt": 0.54,
+          "xMoveDur": 0.18,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "walk",
+              "at": 0.54
+            },
+            {
+              "action": "idle",
+              "at": 0.74
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.6
+            }
+          ],
+          "holds": [
+            {
+              "item": "mug1",
+              "at": 0,
+              "until": 0.9,
+              "grip": "handR",
+              "pickup": {
+                "x": 630,
+                "y": 1190,
+                "at": 0.34,
+                "dur": 0.18,
+                "surface": "side-table"
+              },
+              "release": {
+                "x": 820,
+                "y": 1190,
+                "surface": "side-table"
+              },
+              "releaseDur": 0.18,
+              "gripOffset": {
+                "dx": 10,
+                "dy": -55
+              }
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 630,
+              "y": 1190,
+              "at": 0.16,
+              "until": 0.54
+            },
+            {
+              "limb": "handR",
+              "x": 820,
+              "y": 1190,
+              "at": 0.74,
+              "until": 0.94
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.8,
+              "y": 0.45
+            },
+            {
+              "at": 0.7,
+              "x": 0.9,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

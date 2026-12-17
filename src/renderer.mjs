@@ -6,7 +6,7 @@ import { drawCharacter, evalActionTrack, endPose, easeOutBack, FACE_PARAMS, blen
 import { drawBackground, drawProp, drawDiagram } from './library.mjs';
 import { cueAt } from './subtitles.mjs';
 import { cameraAt, computeLayout, charXAt } from './layout.mjs';
-import { DEFAULT_RELEASE_DUR, DEFAULT_STATE_DUR, TWO_HAND_PROPS } from './storyboard.mjs';
+import { DEFAULT_RELEASE_DUR, DEFAULT_PICKUP_DUR, DEFAULT_RETRIEVE_DUR, DEFAULT_STATE_DUR, TWO_HAND_PROPS } from './storyboard.mjs';
 export const TRANSITION_SEC = 0.45;
 
 // Precompute per-scene data the renderer needs repeatedly:
@@ -18,7 +18,10 @@ export function prepareScene(scene, sceneDur, prevEndPoses = {}) {
   });
   const endPoses = {};
   for (const c of chars) endPoses[c.id] = c.endPose;
-  return { scene, sceneDur, chars, endPoses };
+  // A decorative prop must not become a second copy of the story object.
+  const occupied = new Set((scene.props ?? []).map(p => p.id));
+  for (const c of chars) for (const h of holdEntriesOf(c)) occupied.add(h.id);
+  return { scene, sceneDur, chars, endPoses, occupied };
 }
 
 function expressionAt(ch, frac) {
@@ -168,7 +171,7 @@ export function holdEntriesOf(ch) {
   ].map((h) => ({ ...h, identity: h.instance ?? h.item ?? h.id }));
 }
 
-export { DEFAULT_RELEASE_DUR };
+export { DEFAULT_RELEASE_DUR, DEFAULT_PICKUP_DUR, DEFAULT_RETRIEVE_DUR };
 
 // Held / releasing / released prop placements at a scene fraction, in
 // world (design) coordinates — the single geometry source shared by
@@ -180,17 +183,39 @@ export { DEFAULT_RELEASE_DUR };
 //   phase 'released':  frac >= until; rests at the release point with
 //                      release.state (identity/size/shading continuous
 //                      with the held prop — same drawProp call shape)
+//   phase 'resting':   pickup item on its surface before contact
+//                      (frac < pickup.at) — drawn in the scene layer
+//   phase 'picking-up': contact -> palm over pickup.dur, lift arc
+//   phase 'stored':    inside a container (after release.into, or
+//                      before a retrieve emerges) — never drawn
+//   phase 'retrieving': container mouth -> palm over retrieve.dur,
+//                      scale grows back from sunk size
 // A hold without release simply ends at until (legacy behavior).
 export function heldPropsAt(prep, ch, frac, joints = null) {
   const { J } = joints ?? jointsAt(prep, ch, frac);
   const out = [];
+  // A later pickup/retrieve of the same identity in this scene takes
+  // over the single visible instance from its `at`; the earlier
+  // released/stored drawing stops then (exactly one copy).
+  const takeovers = prep.chars.flatMap((c) => holdEntriesOf(c))
+    .filter((h) => h.pickup || h.retrieve);
+  const takenOver = (h) => takeovers.some((t) => t !== h &&
+    t.identity === h.identity && (t.at ?? 0) >= (h.until ?? 0) && frac >= (t.at ?? 0));
   for (const h of holdEntriesOf(ch)) {
     const at = h.at ?? 0;
     const until = h.until ?? null;
     const grip = h.grip ?? (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
     const baseScale = (h.scale ?? 0.52) * ch.scale;
+    if (h.retrieve && frac < at) {
+      // still inside the container: tracked, not drawn
+      out.push({ h, identity: h.identity, grip, phase: 'stored',
+        x: h.retrieve.x, y: h.retrieve.y,
+        scale: (h.retrieve.scale ?? h.scale ?? 0.52) * ch.scale * 0.32,
+        state: h.retrieve.state ?? h.state ?? null, palm: null });
+      continue;
+    }
     if (frac >= at && (until === null || frac < until)) {
-      const s = h.fromTransfer ? 1 : popScale(frac, at);
+      const s = (h.fromTransfer || h.pickup || h.retrieve) ? 1 : popScale(frac, at);
       if (s <= 0) continue;
       const anchor = grip === 'both'
         ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
@@ -201,12 +226,30 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
         y: anchor.y + (off.dy ?? -4) * ch.scale,
       };
       let pos = palm, scale = baseScale * s, phase = 'held';
-      if (h.transfer && frac >= h.transfer.at) {
+      if (h.pickup && frac < h.pickup.at) {
+        phase = 'resting';
+        pos = { x: h.pickup.x, y: h.pickup.y };
+        scale = (h.pickup.scale ?? h.scale ?? 0.52) * ch.scale;
+      } else if (h.pickup && frac < h.pickup.at + (h.pickup.dur ?? DEFAULT_PICKUP_DUR)) {
+        const f = easeInOut(clamp((frac - h.pickup.at) /
+          Math.max(0.01, h.pickup.dur ?? DEFAULT_PICKUP_DUR), 0, 1));
+        phase = 'picking-up';
+        pos = { x: lerp(h.pickup.x, palm.x, f),
+          y: lerp(h.pickup.y, palm.y, f) - Math.sin(f * Math.PI) * 22 };
+        scale = lerp((h.pickup.scale ?? h.scale ?? 0.52) * ch.scale, baseScale, f);
+      } else if (h.retrieve && frac < (h.retrieve.at ?? at) + (h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR)) {
+        const f = easeInOut(clamp((frac - (h.retrieve.at ?? at)) /
+          Math.max(0.01, h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR), 0, 1));
+        phase = 'retrieving';
+        pos = { x: lerp(h.retrieve.x, palm.x, f),
+          y: lerp(h.retrieve.y, palm.y, f) - Math.sin(f * Math.PI) * 26 };
+        scale = lerp((h.retrieve.scale ?? h.scale ?? 0.52) * ch.scale * 0.32, baseScale, f);
+      } else if (h.transfer && frac >= h.transfer.at) {
         // palm-to-palm transfer: ease to the receiver's palm (their
         // hold for the same identity starts at until). One copy.
         const recv = prep.chars.find((c) => c.id === h.transfer.to);
         const recvHold = recv ? holdEntriesOf(recv)
-          .find((rh) => rh.identity === h.identity) : null;
+          .find((rh) => rh.identity === h.identity && rh.fromTransfer && rh.at === until) : null;
         if (recv) {
           const rj = jointsAt(prep, recv, frac).J;
           const rGrip = recvHold?.grip ??
@@ -214,10 +257,13 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
           const rAnchor = rGrip === 'both'
             ? { x: (rj.handL.x + rj.handR.x) / 2, y: (rj.handL.y + rj.handR.y) / 2 }
             : rGrip === 'handL' ? rj.handL : rj.handR;
+          const offset = recvHold?.gripOffset ?? recv.holdGrip ?? {};
+          const rx = rAnchor.x + (offset.dx ?? 6) * recv.facing * recv.scale;
+          const ry = rAnchor.y + (offset.dy ?? -4) * recv.scale;
           const f = easeInOut(clamp((frac - h.transfer.at) /
             Math.max(0.01, h.transfer.dur ?? 0.18), 0, 1));
-          pos = { x: lerp(palm.x, rAnchor.x, f),
-            y: lerp(palm.y, rAnchor.y, f) - Math.sin(f * Math.PI) * 18 };
+          pos = { x: lerp(palm.x, rx, f),
+            y: lerp(palm.y, ry, f) - Math.sin(f * Math.PI) * 18 };
           scale = lerp(baseScale,
             (recvHold?.scale ?? h.scale ?? 0.52) * recv.scale, f);
           phase = 'transferring';
@@ -237,9 +283,12 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
         }
       }
       const si = propStateInfoAt(h, frac);
+      const takeState = phase === 'resting' || phase === 'picking-up'
+        ? (h.pickup?.state ?? si.state)
+        : phase === 'retrieving' ? (h.retrieve?.state ?? si.state) : si.state;
       out.push({ h, identity: h.identity, grip, phase, x: pos.x, y: pos.y,
-        scale, state: si.state, stateFrom: si.from, stateBlend: si.blend, palm });
-    } else if (h.release && until !== null && frac >= until) {
+        scale, state: takeState, stateFrom: si.from, stateBlend: si.blend, palm });
+    } else if (h.release && until !== null && frac >= until && !takenOver(h)) {
       out.push({ h, identity: h.identity, grip,
         phase: h.release.into ? 'stored' : 'released',
         x: h.release.x, y: h.release.y,
@@ -285,7 +334,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
   for (const [layer, factor] of [['far', 0.28], ['mid', 0.62], ['near', 1]]) {
     ctx.save();
     ctx.translate((cam.x - 540) * (1 - factor), (cam.y - 960) * (1 - factor) * 0.55);
-    drawBackground(ctx, scene.background, theme, t, frameSeed, layer);
+    drawBackground(ctx, scene.background, theme, t, frameSeed, layer, prep.occupied);
     ctx.restore();
   }
 
@@ -341,9 +390,9 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
   // hand carried them to — no pop, no duplicate scene prop needed.
   for (const ch of prep.chars) {
     for (const hp of heldPropsAt(prep, ch, frac)) {
-      if (hp.phase !== 'released') continue;
+      if (hp.phase !== 'released' && hp.phase !== 'resting') continue;
       drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
-        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
+        { flip: hp.h.flip ?? (ch.facing < 0), t, frameSeed, seed: hashStr(hp.h.item ?? (hp.h.id + ch.id)),
           state: hp.state, stateFrom: hp.stateFrom, stateBlend: hp.stateBlend });
     }
   }
@@ -371,9 +420,11 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     // beats (book in lap + phone in hand). Geometry (palm anchor,
     // gripOffset, release blend) comes from heldPropsAt, shared
     // verbatim with QA.
-    const held = heldPropsAt(prep, ch, frac).filter((hp) => hp.phase !== 'released');
+    const held = heldPropsAt(prep, ch, frac).filter((hp) =>
+      !['released', 'stored', 'resting'].includes(hp.phase));
     for (const hp of held) {
-      if (popScale(frac, hp.h.at ?? 0) > 0.4)
+      if (hp.h.pickup || hp.h.retrieve || hp.h.fromTransfer ||
+          popScale(frac, hp.h.at ?? 0) > 0.4)
         grip = grip && grip !== hp.grip ? 'both' : hp.grip;
     }
     drawCharacter(ctx, pose, root, expressionAt(ch, frac), look, theme, t, frameSeed, {
@@ -384,7 +435,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
 
     for (const hp of held) {
       drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
-        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
+        { flip: hp.h.flip ?? (ch.facing < 0), t, frameSeed, seed: hashStr(hp.h.item ?? (hp.h.id + ch.id)),
           state: hp.state, stateFrom: hp.stateFrom, stateBlend: hp.stateBlend });
     }
   }
@@ -474,6 +525,14 @@ function drawOnScreenText(ctx, text, theme, scale, frameSeed) {
   const maxW = 940;
   const w = ctx.measureText(text.content).width;
   if (w > maxW) ctx.font = `${size * (maxW / w)}px ${theme.fontDisplay}`;
+  if (text.backdrop) {
+    const width = ctx.measureText(text.content).width + 44 * scale;
+    ctx.save();
+    ctx.fillStyle = theme.bg;
+    roundRectPath(ctx, -width/2, -size*.7, width, size*1.44, 18*scale);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.fillText(text.content, 0, 0);
   const w2 = ctx.measureText(text.content).width;
   ctx.strokeStyle = theme.id === 'whiteboard' ? theme.palette.red : theme.ink;

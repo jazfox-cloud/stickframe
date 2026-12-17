@@ -61,6 +61,12 @@ export const DEFAULT_STATE_DUR = 0.15;
 // Props held with both hands when grip is omitted (renderer mirrors this).
 export const TWO_HAND_PROPS = ['box', 'book', 'open-book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery'];
 export const DEFAULT_RELEASE_DUR = 0.12;
+// Round 3: same-scene pickup / container retrieve. pickup.at is the
+// contact instant (item rests visible before it); retrieve.at is when
+// the stored item starts emerging from the container mouth.
+export const DEFAULT_PICKUP_DUR = 0.18;
+export const DEFAULT_RETRIEVE_DUR = 0.18;
+export const CONTAINER_PROPS = ['box', 'tote-bag'];
 export const HOLD_GRIPS = ['both', 'handR', 'handL'];
 const X_KEYWORDS = { left: 300, center: 540, right: 780 };
 
@@ -384,7 +390,7 @@ export function validateStoryboard(sb, catalogs) {
               if (!states || !states.includes(h.release.state))
                 err(`${what} release.state "${h.release.state}" invalid for prop "${h.id}"${states ? ` (have: ${states.join('|')})` : ' (no state variants)'}`);
             }
-            if (h.release.surface !== undefined && typeof h.release.surface !== 'string')
+            if (h.release.surface !== undefined && h.release.surface !== null && typeof h.release.surface !== 'string')
               err(`${what} release.surface must be a string label (e.g. "side-table")`);
             if (untilF === null)
               err(`${what} release requires until (the scene fraction the hand lets go, < 1)`);
@@ -404,6 +410,53 @@ export function validateStoryboard(sb, catalogs) {
           err(`${what} release.into must be the container identity (scene prop instance/item id)`);
         if (h.fromTransfer !== undefined && typeof h.fromTransfer !== 'boolean')
           err(`${what} fromTransfer must be a boolean`);
+        // pickup: the item rests on a surface in THIS scene, visible
+        // from `at`, the hand makes contact at pickup.at, then it
+        // lifts to the palm over pickup.dur. One instance throughout.
+        let pickupAt = null, retrieveAt = null;
+        const checkTake = (kind, take, defDur) => {
+          if (take === undefined || take === null) return null;
+          if (legacy) err(`${what} ${kind} is only supported on holds[] entries`);
+          if (!isPlainObject(take)) { err(`${what} ${kind} must be an object {x, y, at, dur?}`); return null; }
+          if (!h.item && !h.instance)
+            err(`${what} ${kind} needs an explicit item or instance identity — one tracked object, one copy`);
+          coordField(`${what} ${kind}.x`, take.x);
+          coordField(`${what} ${kind}.y`, take.y);
+          if (take.x == null || take.y == null)
+            err(`${what} ${kind} requires x and y (${kind === 'pickup' ? 'resting point on the surface' : 'container mouth point'} in design px)`);
+          scaleField(`${what} ${kind}.scale`, take.scale, 3);
+          const tAt = fracField(`${what} ${kind}.at`, take.at, kind === 'pickup');
+          const tDur = take.dur ?? defDur;
+          if (typeof tDur !== 'number' || !(tDur > 0 && tDur <= 0.5))
+            err(`${what} ${kind}.dur must be a number in (0, 0.5]`);
+          const start = tAt ?? atF;
+          if (kind === 'pickup' && tAt !== null && tAt <= atF)
+            err(`${what} pickup.at=${tAt} must be after at=${atF} — the item must rest visible before the hand arrives (early disappearance / pop-in is not a pickup)`);
+          if (untilF !== null && start + tDur >= untilF)
+            err(`${what} ${kind} must finish before until=${untilF} (${kind}.at+dur=${start}+${tDur}) — leave time to carry/set down`);
+          if (start + tDur > 1)
+            err(`${what} ${kind}.at+dur=${start}+${tDur} runs past the scene end`);
+          if (take.state != null) {
+            const states = PROP_STATES[h.id] ?? null;
+            if (!states || !states.includes(take.state))
+              err(`${what} ${kind}.state "${take.state}" invalid for prop "${h.id}"`);
+          }
+          if (take.surface !== undefined && take.surface !== null && typeof take.surface !== 'string')
+            err(`${what} ${kind}.surface must be a string label`);
+          return start;
+        };
+        pickupAt = checkTake('pickup', h.pickup, DEFAULT_PICKUP_DUR);
+        retrieveAt = checkTake('retrieve', h.retrieve, DEFAULT_RETRIEVE_DUR);
+        if (h.pickup && h.retrieve)
+          err(`${what} cannot both pickup from a surface and retrieve from a container`);
+        if ((h.pickup || h.retrieve) && h.fromTransfer)
+          err(`${what} fromTransfer hold cannot also pickup/retrieve — the giver already has the item in hand`);
+        if (h.retrieve) {
+          if (typeof h.retrieve.from !== 'string' || !h.retrieve.from)
+            err(`${what} retrieve.from must be the container identity (scene prop instance/item id) the item was stored into`);
+          if (retrieveAt !== null && Math.abs(retrieveAt - atF) > 0.001)
+            err(`${what} retrieve.at=${retrieveAt} must equal at=${atF} — the hold starts when the item emerges`);
+        }
         // transfer: hand the item to another character in this scene.
         // The giver hold ends exactly when the receiver hold begins;
         // the renderer eases the item palm-to-palm, one copy only.
@@ -411,6 +464,7 @@ export function validateStoryboard(sb, catalogs) {
           if (legacy) err(`${what} transfer is only supported on holds[] entries`);
           if (!isPlainObject(h.transfer)) err(`${what} transfer must be an object {to, at, dur?}`);
           else {
+            if (untilF === null) err(what + ' transfer requires until');
             if (!sceneCharIds.includes(h.transfer.to) || h.transfer.to === ch.id)
               err(`${what} transfer.to "${h.transfer.to}" must be another character in this scene`);
             const tAt = fracField(`${what} transfer.at`, h.transfer.at, true);
@@ -422,20 +476,29 @@ export function validateStoryboard(sb, catalogs) {
             if (tAt !== null && untilF !== null && Math.abs(tAt + tDur - untilF) > 0.001)
               err(`${what} transfer must end when the hold ends: transfer.at + dur = ${tAt}+${tDur}, until=${untilF}`);
             if (h.release) err(`${what} cannot both release and transfer the same item`);
+            const takeEnd = pickupAt !== null ? pickupAt + (h.pickup.dur ?? DEFAULT_PICKUP_DUR)
+              : retrieveAt !== null ? retrieveAt + (h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR) : null;
+            if (tAt !== null && takeEnd !== null && tAt < takeEnd - 0.001)
+              err(`${what} transfer.at=${tAt} starts before the ${h.pickup ? 'pickup' : 'retrieve'} finishes at ${takeEnd.toFixed(3)} — finish taking the item before handing it over`);
           }
         }
         if (h.item && items[h.item]) itemApps.push({
           item: h.item, scene: i, at: atF,
-          end: h.release ? 1 : (untilF ?? 1), kind: 'hold',
-          startState: h.state ?? null,
+          end: untilF ?? 1, kind: 'hold',
+          startState: h.pickup?.state ?? h.retrieve?.state ?? h.state ?? null,
           endState: h.release?.state ?? h.stateTo ?? h.state ?? null,
           resting: h.release && !h.release.into ? { x: h.release.x, y: h.release.y } : null,
-          stored: !!h.release?.into, what,
+          stored: !!h.release?.into, storedInto: h.release?.into ?? null,
+          pickup: h.pickup ? { x: h.pickup.x, y: h.pickup.y, at: pickupAt } : null,
+          retrieve: h.retrieve ? { from: h.retrieve.from, x: h.retrieve.x, y: h.retrieve.y, at: retrieveAt } : null,
+          fromTransfer: !!h.fromTransfer, transfer: !!h.transfer, what,
         });
         const grip = h.grip ?? (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
         holdEntries.push({
           what, id: h.id, identity: h.instance ?? h.item ?? h.id,
-          at: atF, until: untilF ?? 1, grip,
+          // hand occupancy starts at contact/emergence, not while the
+          // item is still resting on the surface
+          at: pickupAt ?? retrieveAt ?? atF, until: untilF ?? 1, grip,
           hands: grip === 'both' ? ['handL', 'handR'] : [grip],
         });
       };
@@ -499,6 +562,89 @@ export function validateStoryboard(sb, catalogs) {
       err(`${at}.camera.shot "${sc.camera.shot}" not in ${CAMERA_SHOTS}`);
     if (sc.camera?.shotFrom && !CAMERA_SHOTS.includes(sc.camera.shotFrom))
       err(`${at}.camera.shotFrom "${sc.camera.shotFrom}" not in ${CAMERA_SHOTS}`);
+    // retrieve: container must be staged in this scene, be a real
+    // container, and be open when the item emerges (not closed).
+    {
+      const props = Array.isArray(sc.props) ? sc.props : [];
+      const identityOfProp = (p) => p?.instance ?? p?.item ?? p?.id;
+      const stateAtFrac = (p, f) => (p.stateTo && f >= (p.stateAt ?? 0)) ? p.stateTo : (p.state ?? null);
+      for (const ch of Array.isArray(sc.characters) ? sc.characters : [])
+        for (const h of Array.isArray(ch?.holds) ? ch.holds : []) {
+          if (!h?.retrieve?.from) continue;
+          const what = `${at} character "${ch.id}" holds "${h.instance ?? h.item ?? h.id}" retrieve`;
+          const container = props.find((p) => isPlainObject(p) && identityOfProp(p) === h.retrieve.from);
+          if (!container) {
+            err(`${what}: container "${h.retrieve.from}" is not staged as a scene prop in this scene — stage it so the retrieval is visible`);
+            continue;
+          }
+          const cProp = container.item ? items[container.item]?.prop : container.id;
+          if (!CONTAINER_PROPS.includes(cProp))
+            err(`${what}: "${h.retrieve.from}" is a "${cProp}", not a container (${CONTAINER_PROPS.join('|')})`);
+          const rAt = h.retrieve.at ?? h.at ?? 0;
+          if ((container.appearAt ?? 0) >= rAt)
+            err(`${what}: container "${h.retrieve.from}" only appears at ${container.appearAt} — it must be visible before retrieval at ${rAt}`);
+          const cState = stateAtFrac(container, rAt);
+          if (!['open', 'full'].includes(cState))
+            err(`${what}: container "${h.retrieve.from}" is "${cState ?? 'stateless'}" at retrieve time ${rAt} — open it first (state/stateTo "open" before ${rAt}); retrieving through a closed container is not allowed`);
+        }
+    }
+    // pass: declared two-person yield + doorway crossing (round 3 C).
+    if (sc.pass !== undefined && sc.pass !== null) {
+      const chars = Array.isArray(sc.characters) ? sc.characters : [];
+      const props = Array.isArray(sc.props) ? sc.props : [];
+      if (!isPlainObject(sc.pass)) err(`${at}.pass must be an object {who, yielder, door, direction}`);
+      else {
+        const { who, yielder, door, direction } = sc.pass;
+        const passer = chars.find((c) => c?.id === who);
+        const yielderCh = chars.find((c) => c?.id === yielder);
+        const doorProp = props.find((p) => isPlainObject(p) &&
+          (p.instance ?? p.item ?? p.id) === door);
+        if (!passer) err(`${at}.pass.who "${who}" must be a character in this scene`);
+        if (!yielderCh || yielder === who) err(`${at}.pass.yielder "${yielder}" must be another character in this scene`);
+        if (!doorProp) err(`${at}.pass.door "${door}" must be a staged scene prop (instance/item/id)`);
+        else if ((doorProp.item ? items[doorProp.item]?.prop : doorProp.id) !== 'door')
+          err(`${at}.pass.door "${door}" is not a door prop`);
+        if (!['left', 'right'].includes(direction))
+          err(`${at}.pass.direction "${direction}" must be left|right`);
+        if (passer && doorProp && ['left', 'right'].includes(direction)) {
+          const resolveXv = (x) => typeof x === 'string' ? (X_KEYWORDS[x] ?? 540) : x ?? 540;
+          const x0 = resolveXv(passer.x), x1 = resolveXv(passer.xTo ?? passer.x);
+          const doorX = resolveXv(doorProp.x);
+          const dirSign = direction === 'right' ? 1 : -1;
+          if (Math.sign(x1 - x0) !== dirSign)
+            err(`${at}.pass: "${who}" moves ${x0} -> ${x1}, which is not ${direction}ward — direction must match the walk`);
+          if (!((x0 - doorX) * dirSign < -60 && (x1 - doorX) * dirSign > 120))
+            err(`${at}.pass: "${who}" (${x0} -> ${x1}) must actually cross the doorway threshold at x=${doorX} and end clearly past it — waving/swapping places is not a pass`);
+          // crossing fraction via the renderer's eased move window
+          const moveAt = passer.xMoveAt ?? 0, moveDur = passer.xMoveDur ?? (1 - moveAt);
+          let lo = 0, hi = 1;
+          for (let k = 0; k < 40; k++) {
+            const mid = (lo + hi) / 2;
+            const e = mid < 0.5 ? 2 * mid * mid : 1 - ((-2 * mid + 2) ** 2) / 2;
+            if ((x0 + (x1 - x0) * e - doorX) * dirSign < 0) lo = mid; else hi = mid;
+          }
+          const crossFrac = moveAt + ((lo + hi) / 2) * moveDur;
+          const doorState = (doorProp.stateTo && crossFrac >= (doorProp.stateAt ?? 0))
+            ? doorProp.stateTo : (doorProp.state ?? null);
+          if (doorState !== 'open')
+            err(`${at}.pass: door "${door}" is "${doorState ?? 'stateless'}" when "${who}" crosses at frac ${crossFrac.toFixed(2)} — open it before the crossing (stateTo "open" with stateAt+stateDur <= ${crossFrac.toFixed(2)})`);
+          else if (doorProp.stateTo === 'open' &&
+              (doorProp.stateAt ?? 0) + (doorProp.stateDur ?? DEFAULT_STATE_DUR) > crossFrac + 0.001)
+            err(`${at}.pass: door "${door}" finishes opening at ${((doorProp.stateAt ?? 0) + (doorProp.stateDur ?? DEFAULT_STATE_DUR)).toFixed(2)}, after "${who}" crosses at ${crossFrac.toFixed(2)} — open earlier`);
+          if (yielderCh) {
+            const y0 = resolveXv(yielderCh.x), y1 = resolveXv(yielderCh.xTo ?? yielderCh.x);
+            if (Math.abs(x1 - y1) < 160)
+              err(`${at}.pass: final positions "${who}" x=${x1} and "${yielder}" x=${y1} are too close to read the order — end at least 160px apart`);
+            if (Math.abs(y1 - y0) < 60)
+              err(`${at}.pass: yielder "${yielder}" barely moves (${y0} -> ${y1}) — step aside at least 60px so the pass reads`);
+            const laneDiff = Math.abs((passer.scale ?? 1) - (yielderCh.scale ?? 1)) >= 0.15 &&
+              Math.abs((passer.y ?? 0) - (yielderCh.y ?? 0)) >= 70;
+            if (!laneDiff)
+              err(`${at}.pass: "${who}" and "${yielder}" share a depth lane — give the yielder the near lane (scale +>=0.15, ground y +>=70) so foreground/background occlusion reads and same-layer penetration is avoided`);
+          }
+        }
+      }
+    }
 
     // Narration is spoken AND shown as captions; on-screen text likewise.
     const sceneSource = sc.source ?? diagram?.source;
@@ -591,21 +737,32 @@ export function validateStoryboard(sb, catalogs) {
   scenes.forEach((sc, i) => {
     if (!isPlainObject(sc)) return;
     const chars = Array.isArray(sc.characters) ? sc.characters : [];
-    for (const giver of chars) for (const h of giver?.holds ?? []) {
-      if (!h?.transfer) continue;
-      const identity = h.instance ?? h.item ?? h.id;
-      const recv = chars.find((c) => c.id === h.transfer.to);
-      const take = (recv?.holds ?? []).find((rh) =>
-        (rh.instance ?? rh.item ?? rh.id) === identity &&
-        Math.abs((rh.at ?? 0) - (h.until ?? -1)) < 0.001);
+    const holds = c => Array.isArray(c?.holds) ? c.holds.filter(isPlainObject) : [];
+    const received = new Set();
+    const identityOf = h => h.instance ?? h.item ?? h.id;
+    const propOf = h => h.id ?? items[h.item]?.prop;
+    for (const giver of chars) for (const h of holds(giver)) {
+      if (!h.transfer) continue;
+      const identity = identityOf(h);
+      const recv = chars.find((c) => c?.id === h.transfer.to);
+      const take = holds(recv).find(rh => identityOf(rh) === identity &&
+        propOf(rh) === propOf(h) && rh.item === h.item && rh.at === h.until);
       if (!take)
         err(`scenes[${i}] character "${giver.id}" transfers "${identity}" to "${h.transfer.to}" at ${h.until}, but "${h.transfer.to}" has no hold for it starting then — add holds:[{${h.item ? `item:"${h.item}"` : `id:"${h.id}"`}, at:${h.until}, fromTransfer:true}]`);
       else if (take.fromTransfer !== true)
         err(`scenes[${i}] character "${h.transfer.to}" hold "${identity}" receives a transfer — mark fromTransfer:true so it does not pop in`);
+      else if (received.has(take)) err('Only one sender per transfer');
+      else received.add(take);
     }
+    for (const c of chars) for (const h of holds(c))
+      if (h.fromTransfer && !received.has(h)) err('fromTransfer needs a matching transfer');
   });
   // Cross-scene continuity per item: no state teleport, no landing
   // teleport, no two copies at once. Omitted state inherits.
+  // Round 3 location state machine: an item is resting{pos},
+  // held, or stored{container}. pickup requires resting (or first
+  // appearance), retrieve requires stored in exactly that container,
+  // plain re-hold in the same scene after set-down is a ghost.
   const byItem = new Map();
   for (const app of itemApps) {
     if (!byItem.has(app.item)) byItem.set(app.item, []);
@@ -614,18 +771,54 @@ export function validateStoryboard(sb, catalogs) {
   for (const [item, apps] of byItem) {
     apps.sort((a, b) => a.scene - b.scene || a.at - b.at);
     let prev = null;
+    let location = null; // {kind:'resting',x,y,scene} | {kind:'held'} | {kind:'stored',into}
     for (const app of apps) {
       if (prev) {
-        if (app.scene === prev.scene && app.at < prev.end - 0.001)
+        const sequentialTakeover = app.scene === prev.scene &&
+          (app.pickup || app.retrieve) && app.at >= prev.end - 0.001;
+        if (app.scene === prev.scene && app.at < prev.end - 0.001 && !sequentialTakeover)
           err(`${app.what}: item "${item}" already exists in this scene (${prev.what}, until ${prev.end}) — one object, one copy; stagger the appearances`);
         const prevEnd = prev.endState ?? prev.inheritedEnd ?? null;
         if (prevEnd && app.startState && app.startState !== prevEnd)
           err(`${app.what}: item "${item}" was "${prevEnd}" at the end of its last appearance (scene ${prev.scene}) but starts "${app.startState}" here — state cannot teleport; transition with stateTo in the earlier scene or start from "${prevEnd}" (omit state to inherit)`);
-        if (prev.resting && app.kind === 'scene' && app.startPos &&
-            (Math.abs(app.startPos.x - prev.resting.x) > 2 || Math.abs(app.startPos.y - prev.resting.y) > 2))
-          err(`${app.what}: item "${item}" was left at (${prev.resting.x},${prev.resting.y}) but reappears at (${app.startPos.x},${app.startPos.y}) — landing position is preserved; pick it up with a hold to move it`);
-        if (prev.stored && app.kind === 'scene')
-          err(`${app.what}: item "${item}" was stored inside a container — take it out with a hold, do not restage it as a scene prop`);
+      }
+      if (app.kind === 'scene') {
+        if (location?.kind === 'stored')
+          err(`${app.what}: item "${item}" was stored inside "${location.into}" — retrieve it from that container, do not restage it as a scene prop`);
+        if (prev?.kind === 'hold' && prev.scene === app.scene && prev.resting)
+          err(`${app.what}: item "${item}" was set down in this scene and is already drawn at its landing — restaging it as a scene prop duplicates it (ghost copy)`);
+        if (location?.kind === 'resting' && app.startPos &&
+            (Math.abs(app.startPos.x - location.x) > 2 || Math.abs(app.startPos.y - location.y) > 2))
+          err(`${app.what}: item "${item}" was left at (${location.x},${location.y}) but reappears at (${app.startPos.x},${app.startPos.y}) — landing position is preserved; pick it up with a hold to move it`);
+        location = { kind: 'resting', x: app.resting?.x, y: app.resting?.y, scene: app.scene };
+      } else if (app.pickup) {
+        if (location?.kind === 'stored')
+          err(`${app.what}: item "${item}" is stored inside "${location.into}" — use retrieve {from:"${location.into}"}, not a surface pickup`);
+        if (location?.kind === 'resting' &&
+            (Math.abs(app.pickup.x - location.x) > 2 || Math.abs(app.pickup.y - location.y) > 2))
+          err(`${app.what}: pickup point (${app.pickup.x},${app.pickup.y}) is not where item "${item}" was left (${location.x},${location.y}) — the old landing stays in force until contact`);
+        if (location?.kind === 'held' && !app.fromTransfer)
+          err(`${app.what}: item "${item}" is already in a hand — it cannot also rest on a surface for pickup`);
+        location = app.stored ? { kind: 'stored', into: app.storedInto }
+          : app.resting ? { kind: 'resting', ...app.resting, scene: app.scene }
+          : { kind: 'held' };
+      } else if (app.retrieve) {
+        if (location?.kind !== 'stored')
+          err(`${app.what}: cannot retrieve item "${item}" from "${app.retrieve.from}" — it is not stored there (${location ? `it is ${location.kind}` : 'it was never stored'}); the container is empty of this item or it was already retrieved`);
+        else if (location.into !== app.retrieve.from)
+          err(`${app.what}: item "${item}" is stored in "${location.into}", not "${app.retrieve.from}" — wrong container`);
+        location = app.stored ? { kind: 'stored', into: app.storedInto }
+          : app.resting ? { kind: 'resting', ...app.resting, scene: app.scene }
+          : { kind: 'held' };
+      } else {
+        // plain hold / transfer receiver
+        if (location?.kind === 'stored' && !app.fromTransfer)
+          err(`${app.what}: item "${item}" is stored inside "${location.into}" — take it out with retrieve {from:"${location.into}", x, y, at}, not a plain hold`);
+        if (prev?.kind === 'hold' && prev.scene === app.scene && prev.resting && !app.fromTransfer)
+          err(`${app.what}: item "${item}" was set down in this scene at (${prev.resting.x},${prev.resting.y}) — re-holding it without a pickup is a ghost copy; use pickup {x:${prev.resting.x}, y:${prev.resting.y}, at} so the hand visibly takes it`);
+        location = app.stored ? { kind: 'stored', into: app.storedInto }
+          : app.resting ? { kind: 'resting', ...app.resting, scene: app.scene }
+          : { kind: 'held' };
       }
       app.inheritedEnd = app.endState ?? app.startState ?? prev?.endState ?? prev?.inheritedEnd ?? null;
       prev = app;
@@ -639,11 +832,21 @@ export function validateStoryboard(sb, catalogs) {
 export function normalizeStoryboard(sb) {
   const resolveX = (x) => (typeof x === 'string' ? (X_KEYWORDS[x] ?? 540) : x ?? 540);
   const items = sb.items ?? {};
-  const itemState = {}; // last known end state per item, for inheritance
+  const itemState = Object.create(null); // last known end state per item, for inheritance
+  // Resolve inheritance by appearance time, independent of drawing order.
+  const states = new Map();
+  for (const scene of sb.scenes) {
+    const appearances = [...(scene.props ?? []), ...(scene.characters ?? []).flatMap(c => c.holds ?? [])];
+    appearances.sort((a,b) => (a.at ?? a.appearAt ?? 0) - (b.at ?? b.appearAt ?? 0));
+    for (const o of appearances) if (o.item) {
+      const state = o.state ?? itemState[o.item] ?? null;
+      states.set(o, state);
+      itemState[o.item] = o.release?.state ?? o.stateTo ?? state;
+    }
+  }
   const fillItem = (o) => {
     const it = o.item ? items[o.item] : null;
-    const state = o.state ?? (o.item ? itemState[o.item] ?? null : null);
-    if (o.item) itemState[o.item] = o.release?.state ?? o.stateTo ?? state ?? itemState[o.item] ?? null;
+    const state = states.get(o) ?? o.state ?? null;
     return {
       id: o.id ?? it?.prop ?? null,
       item: o.item ?? null,
@@ -669,6 +872,8 @@ export function normalizeStoryboard(sb) {
         shotFrom: sc.camera?.shotFrom ?? null,
       },
       sfx: sc.sfx ?? [],
+      pass: sc.pass ? { who: sc.pass.who, yielder: sc.pass.yielder,
+        door: sc.pass.door, direction: sc.pass.direction } : null,
       text: sc.text ?? null,
       diagram: sc.diagram ? { x: 540, y: 680, scale: 1, ...sc.diagram } : null,
       props: (sc.props ?? []).map((p) => {
@@ -710,13 +915,23 @@ export function normalizeStoryboard(sb) {
           return {
             id: f.id, item: f.item, instance: h.instance ?? null,
             at: h.at ?? 0, until: h.until ?? null,
-            grip: h.grip ?? null, scale: f.scale,
+            grip: h.grip ?? null, scale: f.scale, flip: h.item ? f.flip : h.flip ?? null,
             state: f.state, stateTo: h.stateTo ?? null,
             stateAt: h.stateAt ?? null, stateDur: h.stateDur ?? null,
             gripOffset: h.gripOffset ?? null,
             transfer: h.transfer ? { to: h.transfer.to, at: h.transfer.at,
               dur: h.transfer.dur ?? 0.18 } : null,
             fromTransfer: h.fromTransfer ?? false,
+            pickup: h.pickup ? { x: h.pickup.x, y: h.pickup.y,
+              at: h.pickup.at, dur: h.pickup.dur ?? DEFAULT_PICKUP_DUR,
+              scale: h.pickup.scale ?? null, state: h.pickup.state ?? null,
+              surface: h.pickup.surface ?? null } : null,
+            retrieve: h.retrieve ? { from: h.retrieve.from,
+              x: h.retrieve.x, y: h.retrieve.y,
+              at: h.retrieve.at ?? h.at ?? 0,
+              dur: h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR,
+              scale: h.retrieve.scale ?? null, state: h.retrieve.state ?? null,
+              surface: h.retrieve.surface ?? null } : null,
             release: h.release ? {
               x: h.release.x, y: h.release.y,
               scale: h.release.scale ?? null,

@@ -36,8 +36,9 @@
 //   label instead of shrinking it further.
 
 import { W, H } from './drawutil.mjs';
-import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt } from './layout.mjs';
-import { prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, DEFAULT_RELEASE_DUR } from './renderer.mjs';
+import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt, propPosAt } from './layout.mjs';
+import { propStateInfoAt, prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, jointsAt, DEFAULT_RELEASE_DUR, DEFAULT_PICKUP_DUR, DEFAULT_RETRIEVE_DUR } from './renderer.mjs';
+import { charXAt } from './layout.mjs';
 import { buildCues } from './subtitles.mjs';
 
 const CHECK_IDS = [
@@ -55,6 +56,7 @@ const CHECK_IDS = [
   'held-prop-caption',
   'handoff-continuity',
   'item-uniqueness',
+  'doorway-pass',
 ];
 
 const right = (r) => r.x + r.w;
@@ -138,6 +140,9 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         const events = [h.at ?? 0];
         if (h.stateAt != null) events.push(h.stateAt, h.stateAt + (h.stateDur ?? 0.15));
         if (h.transfer) events.push(h.transfer.at);
+        if (h.pickup) events.push(h.pickup.at, h.pickup.at + (h.pickup.dur ?? DEFAULT_PICKUP_DUR));
+        if (h.retrieve) events.push(h.retrieve.at ?? h.at ?? 0,
+          (h.retrieve.at ?? h.at ?? 0) + (h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR));
         if (h.until != null) {
           events.push(h.until);
           if (h.release) events.push(h.until - (h.releaseDur ?? DEFAULT_RELEASE_DUR));
@@ -368,6 +373,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
             (ch.xTo < 60 || ch.xTo > W - 60) && charLayout &&
             (charVis < 0.4 || charLayout.head.x > W * 0.92 || charLayout.head.x < W * 0.08);
           for (const hp of heldPropsAt(prep, ch, frac)) {
+            if (hp.phase === 'stored') continue;
             const ext = PROP_EXTENTS[hp.h.id] ?? { hx: 100, hy: 100 };
             const c = toScreen(hp.x, hp.y);
             const bbox = {
@@ -476,6 +482,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
       // release persists to the end of a scene. A subsequent hold
       // does not remove that drawing, even when both intervals are disjoint.
       if (items.some(other => other.h !== h && other.h.identity === identity &&
+          !((other.h.pickup || other.h.retrieve) && (other.h.at ?? 0) >= h.until) &&
           (other.h.release || (other.h.until ?? 1) > (h.at ?? 0)))) {
         fail('handoff-continuity', sceneIdx, h.until, subject + ':duplicate', 900,
           'A released item remains visible and cannot also be held. Use different instance IDs for distinct items.');
@@ -487,12 +494,17 @@ export function qaStoryboard(sbNormalized, opts = {}) {
           fail('handoff-continuity', sceneIdx, h.until, subject + ':container', 900,
             `scene ${sceneIdx} prop "${identity}" is stored into "${h.release.into}" but no scene prop with that identity exists — stage the container`);
         } else {
-          const ext = PROP_EXTENTS[container.id] ?? { hx: 100, hy: 100 };
+          const pos = propPosAt(container, h.until);
+          const layout = computeLayout(prep, h.until, {applyFixes, measure:opts.measure});
+          const fix = layout.props[scene.props.indexOf(container)];
           const cs = container.scale ?? 1;
-          const dx = Math.abs(h.release.x - container.x), dy = Math.abs(h.release.y - container.y);
-          if (dx > ext.hx * cs + 40 || dy > ext.hy * cs + 40)
+          const dx = Math.abs(h.release.x - pos.x - (fix?.dx ?? 0));
+          const dy = Math.abs(h.release.y - pos.y - (fix?.dy ?? 0) + (container.id === 'box' ? 14 : 36) * cs);
+          if (!['box','tote-bag'].includes(container.id) || container.appearAt >= h.until ||
+              !['open','full'].includes(propStateInfoAt(container,h.until).state) ||
+              dx > 72 * cs || dy > 32 * cs)
             fail('handoff-continuity', sceneIdx, h.until, subject + ':container', Math.max(dx, dy),
-              `scene ${sceneIdx} prop "${identity}" release point (${h.release.x},${h.release.y}) is not at container "${h.release.into}" (${container.x},${container.y}) — stored items must land in the container mouth`);
+              `scene ${sceneIdx} prop "${identity}" release point (${h.release.x},${h.release.y}) needs a visible open container "${h.release.into}" at its mouth (${container.x},${container.y}) — stored items must land in the container mouth`);
         }
       }
       const ratio = (h.release.scale ?? h.scale ?? .52) / (h.scale ?? .52);
@@ -530,6 +542,134 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         if (pIdentity !== identity) continue;
         fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:duplicate`, 900,
           `scene ${sceneIdx} prop "${identity}" is both released by "${ch.id}" at frac ${h.until} and staged as a scene prop (appearAt ${p.appearAt ?? 0}) — one item must exist once; drop the scene prop, the release draws it`);
+      }
+    }
+    // ---- round 3: pickup / retrieve continuity at the real frame
+    // grid (opts.fps): exactly one visible instance, no teleport,
+    // resting item static before contact, hand actually arrives.
+    for (const {ch, h} of items) {
+      const take = h.pickup ?? h.retrieve;
+      if (!take) continue;
+      const kind = h.pickup ? 'pickup' : 'retrieve';
+      const contact = h.pickup ? h.pickup.at : (h.retrieve.at ?? h.at ?? 0);
+      const takeDur = h.pickup ? (h.pickup.dur ?? DEFAULT_PICKUP_DUR)
+        : (h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR);
+      const subject = `${ch.id}:${h.identity}:${kind}`;
+      const fromF = h.pickup ? (h.at ?? 0) : Math.max(0, contact - 2 / (fps * dur));
+      const toF = Math.min(0.999, Math.max(contact + takeDur + 0.06, h.until ?? 0));
+      let prev = null;
+      for (let k = nextFrame(fromF); ; k++) {
+        const frac = localFrac(k);
+        if (frac > toF || frac >= 1) break;
+        if (frac < 0) continue;
+        const visible = [];
+        for (const c2 of prep.chars)
+          for (const hp of heldPropsAt(prep, c2, frac))
+            if (hp.identity === h.identity && hp.phase !== 'stored') visible.push(hp);
+        for (const p of scene.props ?? [])
+          if ((p.instance ?? p.item ?? null) === h.identity && frac >= (p.appearAt ?? 0))
+            visible.push({ phase: 'scene-prop', x: p.x, y: p.y, scale: p.scale });
+        const expectVisible = h.pickup ? 1 : (frac >= contact ? 1 : 0);
+        if (visible.length !== expectVisible)
+          fail('handoff-continuity', sceneIdx, frac, subject + ':count', 950,
+            `scene ${sceneIdx} ${kind} item "${h.identity}" has ${visible.length} visible instance(s) at frac ${frac.toFixed(3)} (${visible.map(v => v.phase).join(', ') || 'none'}) — exactly ${expectVisible} expected (${h.pickup ? 'resting item must not vanish early or duplicate' : 'stored item stays hidden until it emerges'})`);
+        const cur = visible[0] ?? null;
+        if (prev && cur) {
+          const dist = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+          if (dist > 140)
+            fail('handoff-continuity', sceneIdx, frac, subject + ':teleport', dist,
+              `scene ${sceneIdx} ${kind} item "${h.identity}" teleports ${fmt(dist)}px in one frame at frac ${frac.toFixed(3)} — lengthen ${kind}.dur or bring the hand closer`);
+        }
+        if (h.pickup && frac < contact && cur &&
+            Math.hypot(cur.x - h.pickup.x, cur.y - h.pickup.y) > 1)
+          fail('handoff-continuity', sceneIdx, frac, subject + ':resting', 900,
+            `scene ${sceneIdx} pickup item "${h.identity}" moved before contact at frac ${frac.toFixed(3)} — it must rest at (${h.pickup.x},${h.pickup.y}) until the hand arrives`);
+        if (cur) prev = cur;
+      }
+      // hand arrival: palm near the resting/mouth point at contact
+      {
+        const grip = h.grip ?? 'handR';
+        const J = jointsAt(prep, ch, contact).J;
+        const anchor = grip === 'both'
+          ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
+          : grip === 'handL' ? J.handL : J.handR;
+        const dist = Math.hypot(anchor.x - take.x, anchor.y - take.y);
+        if (dist > 210)
+          fail('handoff-continuity', sceneIdx, contact, subject + ':arrival', dist,
+            `scene ${sceneIdx} ${kind} hand of "${ch.id}" is ${fmt(dist)}px from the ${kind === 'pickup' ? 'resting item' : 'container mouth'} (${take.x},${take.y}) at contact frac ${contact} — stage a reach to the point so the hand visibly arrives`);
+      }
+      const ratio = (take.scale ?? h.scale ?? 0.52) / (h.scale ?? 0.52);
+      if (ratio < 0.55 || ratio > 1.8)
+        fail('handoff-continuity', sceneIdx, contact, subject + ':scale', Math.abs(Math.log(ratio)) * 1000,
+          `scene ${sceneIdx} ${kind} item "${h.identity}" changes size ${ratio.toFixed(2)}x between ${kind} and hold — keep one scale`);
+      if (h.retrieve) {
+        const container = (scene.props ?? []).find(p =>
+          (p.instance ?? p.item ?? p.id) === h.retrieve.from);
+        if (!container) {
+          fail('handoff-continuity', sceneIdx, contact, subject + ':container', 900,
+            `scene ${sceneIdx} retrieve item "${h.identity}" from "${h.retrieve.from}" but no such container is staged`);
+        } else {
+          const pos = propPosAt(container, contact);
+          const layout2 = computeLayout(prep, contact, {applyFixes, measure:opts.measure});
+          const fix = layout2.props[scene.props.indexOf(container)];
+          const cs = container.scale ?? 1;
+          const dx = Math.abs(h.retrieve.x - pos.x - (fix?.dx ?? 0));
+          const dy = Math.abs(h.retrieve.y - pos.y - (fix?.dy ?? 0) + (container.id === 'box' ? 14 : 36) * cs);
+          if (!['box','tote-bag'].includes(container.id) || container.appearAt >= contact ||
+              !['open','full'].includes(propStateInfoAt(container, contact).state) ||
+              dx > 72 * cs || dy > 32 * cs)
+            fail('handoff-continuity', sceneIdx, contact, subject + ':container', Math.max(dx, dy),
+              `scene ${sceneIdx} retrieve item "${h.identity}" needs a visible open container "${h.retrieve.from}" at its mouth (${container.x},${container.y}) — retrieving through a closed/wrong container is not allowed`);
+        }
+      }
+    }
+
+    // ---- round 3 C: declared doorway pass actually crosses, door
+    // open in time, final order readable, held item follows.
+    if (scene.pass) {
+      const { who, yielder, door, direction } = scene.pass;
+      const passer = prep.chars.find((c) => c.id === who);
+      const yielderCh = prep.chars.find((c) => c.id === yielder);
+      const doorProp = (scene.props ?? []).find((p) =>
+        (p.instance ?? p.item ?? p.id) === door);
+      const subject = `pass:${who}`;
+      if (!passer || !yielderCh || !doorProp) {
+        fail('doorway-pass', sceneIdx, 0, subject, 900,
+          `scene ${sceneIdx} pass declaration references missing who/yielder/door`);
+      } else {
+        const dirSign = direction === 'right' ? 1 : -1;
+        const doorX = propPosAt(doorProp, 0.5).x;
+        const xStart = charXAt(passer, 0), xEnd = charXAt(passer, 0.99);
+        const yEnd = charXAt(yielderCh, 0.99);
+        if (!((xStart - doorX) * dirSign < -60 && (xEnd - doorX) * dirSign > 120))
+          fail('doorway-pass', sceneIdx, 0.99, subject, 900,
+            `scene ${sceneIdx} "${who}" (${fmt(xStart)} -> ${fmt(xEnd)}) does not cross the doorway threshold x=${fmt(doorX)} ${direction}ward and end past it`);
+        if (Math.abs(xEnd - yEnd) < 160 || Math.sign(xEnd - yEnd) !== dirSign)
+          fail('doorway-pass', sceneIdx, 0.99, subject + ':order', 800,
+            `scene ${sceneIdx} final order unreadable: "${who}" ends x=${fmt(xEnd)}, "${yielder}" x=${fmt(yEnd)} — passer must end ${direction} of the yielder, 160px+ apart`);
+        // crossing frac + door state then
+        let crossFrac = null;
+        for (let f = 0; f <= 1; f += 0.005)
+          if ((charXAt(passer, f) - doorX) * dirSign >= 0) { crossFrac = f; break; }
+        if (crossFrac !== null && propStateInfoAt(doorProp, crossFrac).state !== 'open')
+          fail('doorway-pass', sceneIdx, crossFrac, subject + ':door', 850,
+            `scene ${sceneIdx} door "${door}" is not open when "${who}" crosses at frac ${crossFrac.toFixed(2)}`);
+        const laneDiff = Math.abs(passer.scale - yielderCh.scale) >= 0.15 &&
+          Math.abs(passer.y - yielderCh.y) >= 70;
+        if (!laneDiff)
+          fail('doorway-pass', sceneIdx, 0.5, subject + ':lane', 800,
+            `scene ${sceneIdx} pass uses one depth lane — foreground/background occlusion cannot read; put the yielder in the near lane`);
+        // held item follows the passer through the doorway
+        for (const h of holdEntriesOf(passer)) {
+          if (crossFrac === null) continue;
+          const atCross = heldPropsAt(prep, passer, crossFrac)
+            .find((hp) => hp.identity === h.identity && hp.phase !== 'stored');
+          const later = heldPropsAt(prep, passer, Math.min(0.99, crossFrac + 0.2))
+            .find((hp) => hp.identity === h.identity && hp.phase !== 'stored');
+          if (atCross && later && Math.sign(later.x - atCross.x) !== dirSign)
+            fail('doorway-pass', sceneIdx, crossFrac, subject + ':held', 700,
+              `scene ${sceneIdx} held item "${h.identity}" does not follow "${who}" through the doorway`);
+        }
       }
     }
   });

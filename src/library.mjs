@@ -194,7 +194,7 @@ function cloud(ctx, theme, cx, cy, s, seed, frameSeed) {
 //   near: ground band/line, road markings, rug/mat, foreground details
 // Backdrop/ground fills are widened past the canvas edges (clipped in
 // 'all' mode) so a shifted layer never leaves an unpainted strip.
-export function drawBackground(ctx, id, theme, t = 0, frameSeed = 0, layer = 'all') {
+export function drawBackground(ctx, id, theme, t = 0, frameSeed = 0, layer = 'all', occupied = null) {
   if (!['far', 'mid', 'near', 'all'].includes(layer)) {
     throw new Error(`unknown background layer "${layer}" (expected far|mid|near|all)`);
   }
@@ -277,7 +277,7 @@ export function drawBackground(ctx, id, theme, t = 0, frameSeed = 0, layer = 'al
           line(ctx, theme, 355, 1165, 355, 1240, seed + 21, frameSeed);
           line(ctx, theme, 285, 1240, 425, 1240, seed + 22, frameSeed);
           drawProp(ctx, 'chair', theme, 745, GROUND_Y - 150, 1.5, { t, frameSeed, seed: seed + 23 });
-          drawProp(ctx, 'coffee', theme, 555, 1185, 0.55, { t, frameSeed, seed: seed + 24 });
+          if (!occupied?.has('coffee')) drawProp(ctx, 'coffee', theme, 555, 1185, 0.55, { t, frameSeed, seed: seed + 24 });
         }
         if (near) ground(ctx, theme, frameSeed);
         break;
@@ -463,7 +463,7 @@ export function drawBackground(ctx, id, theme, t = 0, frameSeed = 0, layer = 'al
             path(ctx, theme, [[sx, 1055], [sx + sway, 1005], [sx - sway, 955]], seed + 32 + i, frameSeed);
           }
           ctx.strokeStyle = theme.ink; ctx.lineWidth = theme.lineWidth * 0.65;
-          drawProp(ctx, 'coffee', theme, 220, 1115, 0.6, { t, frameSeed, seed: seed + 40 });
+          if (!occupied?.has('coffee')) drawProp(ctx, 'coffee', theme, 220, 1115, 0.6, { t, frameSeed, seed: seed + 40 });
         }
         if (near) ground(ctx, theme, frameSeed);
         break;

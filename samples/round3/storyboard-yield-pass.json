@@ -1,0 +1,366 @@
+{
+  "version": 1,
+  "title": "After You, Through the Door",
+  "_handWritten": "ALL fields hand-authored (round3 C). Declared pass scenes rightward then leftward: yielder near lane steps aside, passer far lane crosses open doorway threshold holding an item; then listen-then-respond. No statistics.",
+  "characters": {
+    "ana": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    },
+    "ben": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue"
+      }
+    }
+  },
+  "items": {
+    "key1": {
+      "prop": "key",
+      "scale": 0.62,
+      "flip": false
+    },
+    "phone1": {
+      "prop": "phone",
+      "scale": 0.55,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Rightward: Ana yields near lane 540->400, Ben far lane 260->860 crosses door x=640 holding key; door opens 0.1-0.24 before crossing.",
+      "narration": "Step aside, and let them through the door first.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 0.95
+        },
+        "to": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 0.95
+        }
+      },
+      "pass": {
+        "who": "ben",
+        "yielder": "ana",
+        "door": "door1",
+        "direction": "right"
+      },
+      "props": [
+        {
+          "id": "door",
+          "instance": "door1",
+          "x": 640,
+          "y": 1310,
+          "scale": 2.0,
+          "state": "closed",
+          "stateTo": "open",
+          "stateAt": 0.1,
+          "stateDur": 0.14
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 540,
+          "xTo": 400,
+          "xMoveAt": 0.06,
+          "xMoveDur": 0.28,
+          "y": 48,
+          "scale": 1.12,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "walk",
+              "at": 0
+            },
+            {
+              "action": "yield",
+              "at": 0.34
+            },
+            {
+              "action": "idle",
+              "at": 0.9
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.65
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 260,
+          "xTo": 860,
+          "xMoveAt": 0.3,
+          "xMoveDur": 0.58,
+          "y": -36,
+          "scale": 0.9,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "walk",
+              "at": 0.3
+            },
+            {
+              "action": "idle",
+              "at": 0.9
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0,
+              "grip": "handR"
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Leftward mirror: Ana yields 540->680, Ben 820->220 crosses door x=440 holding lit phone.",
+      "narration": "Now the other way: yield, and let them pass left.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 0.95
+        },
+        "to": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 0.95
+        }
+      },
+      "pass": {
+        "who": "ben",
+        "yielder": "ana",
+        "door": "door1",
+        "direction": "left"
+      },
+      "props": [
+        {
+          "id": "door",
+          "instance": "door1",
+          "x": 440,
+          "y": 1310,
+          "scale": 2.0,
+          "state": "closed",
+          "stateTo": "open",
+          "stateAt": 0.1,
+          "stateDur": 0.14
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 540,
+          "xTo": 680,
+          "xMoveAt": 0.06,
+          "xMoveDur": 0.28,
+          "y": 48,
+          "scale": 1.12,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "walk",
+              "at": 0
+            },
+            {
+              "action": "yield",
+              "at": 0.34
+            },
+            {
+              "action": "idle",
+              "at": 0.9
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.65
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 820,
+          "xTo": 220,
+          "xMoveAt": 0.3,
+          "xMoveDur": 0.58,
+          "y": -36,
+          "scale": 0.9,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "walk",
+              "at": 0.3
+            },
+            {
+              "action": "idle",
+              "at": 0.9
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "phone1",
+              "at": 0,
+              "grip": "handR",
+              "state": "lit"
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": 0.1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Listen then respond: Ana listens (nods) while Ben explains, then roles swap; no frozen poses.",
+      "narration": "Listen first, then answer when it is your turn.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "characters": [
+        {
+          "id": "ana",
+          "x": 380,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "listen",
+              "at": 0
+            },
+            {
+              "action": "explain",
+              "at": 0.52
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.55
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": -0.1
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 700,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "explain",
+              "at": 0
+            },
+            {
+              "action": "listen",
+              "at": 0.52
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            },
+            {
+              "expression": "neutral",
+              "at": 0.55
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": -0.1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

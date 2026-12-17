@@ -3,6 +3,31 @@
 All dates are the day the version was frozen/delivered. Cost note for every
 version: **$0 paid API** — local models and deterministic code only.
 
+## round3 — 2026-12-16 (Codex patch + pickup + store/retrieve/give + yield/pass)
+
+Branch `muse/round3-pickup-store-duo` off `d4d9a23`; frozen/prior
+branches untouched. $0, zero remote inference, no
+web/preview/Workers/prompt/deploy changes.
+
+- Codex `engine.patch` (SHA-256 verified) applied whole after
+  `git apply --check`; 45 tests; store 92% frames before/after kept
+  (stored coins/key no longer float back full-size).
+- A: `holds[].pickup {x,y,at,dur}` same-scene pickup — resting
+  visible, hand contact, lift to palm, carry, set down; one
+  instance, landing continuity, occupancy from contact. Key + mug
+  demos, frame-checked 24/30 fps; early-vanish/ghost/teleport/
+  occupied-hand negatives rejected.
+- B: `holds[].retrieve {from,x,y,at,dur}` + per-item location
+  state machine (resting/held/stored{container}); store→close→
+  open→retrieve→give for key/tote and coins/box; empty/closed/
+  wrong/duplicate retrieve and receiver anomalies rejected.
+- C: declared `scene.pass {who,yielder,door,direction}` with
+  validator + QA `doorway-pass` (15 checks): actual threshold
+  crossing both directions, door-open timing, depth-lane
+  occlusion, final order, held-item follow; listen-then-respond.
+- 50 tests pass; V2 fixes-on PASS, fixes-off exactly 5 failures.
+  Spec: `docs/round3-pickup-store-duo.md`.
+
 ## round2b — 2026-12-16 (Codex patch + B/C/P1)
 
 Follow-up branch off `muse/round2-motion-qa` (`e53f06d`, true parent
