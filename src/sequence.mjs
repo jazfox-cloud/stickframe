@@ -8,6 +8,7 @@ const states={zip:['closed','jammed','clear','open'],water:['ice','slush','wet',
 export function validSequence(d){
   if(typeof d.subject!=='string'||!Object.hasOwn(states,d.subject))return false;
   const allowed=states[d.subject];
+  if(d.surface!=null&&(d.subject!=='ball'||!['stone','marble'].includes(d.surface)))return false;
   if(d.axis!=null&&(d.subject!=='ball'||d.axis!=='vertical'))return false;
   if(d.sun!=null&&(d.subject!=='water'||typeof d.sun!=='boolean'))return false;
   if(d.subject==='zip'&&d.from==='jammed'&&!['jammed','clear'].includes(d.to))return false;
@@ -24,7 +25,8 @@ export function motionPoint({from,to,subject,axis},f){
   const u=lift?smooth(f):roll?1-(1-f)**2:f;
   let h=lerp(y,endY,u);
   if(from!==to&&!lift){
-    if(to==='bounce'){
+    if(roll&&y<72)h=lerp(y,72,Math.min(1,f/.32)**2);
+    else if(to==='bounce'){
       const impact=y<72?.6:0;
       h=f<impact?lerp(y,72,(f/impact)**2):lerp(72,endY,1-((1-f)/(1-impact))**2);
     }
@@ -74,6 +76,13 @@ export function drawSequence(c,d,theme,fraction){
       line([[-52,-29],[52,0],[-15,30],[-20,8]],6,ink,p.sky);
       line([[-20,8],[52,0],[-49,31]],5,ink,p.blue);
       line([[-52,-29],[52,0],[-35,-2]],5,ink,bg);
+    }else if(d.surface==='stone'){
+      line([[-30,-10],[-10,-31],[18,-25],[31,-4],[24,19],[-5,31],[-29,14]],5,ink,theme.inkSoft);
+      line([[-19,-9],[-6,-20],[7,-18]],5,bg);
+    }else if(d.surface==='marble'){
+      oval(0,0,32,32,p.blue);
+      oval(3,3,12,26,p.sky,0,.62);
+      oval(-12,-14,6,6,bg,0);
     }else{
       oval(0,0,32,32,p.orange);
       line([[-31,0],[31,0]],4);

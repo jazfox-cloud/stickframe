@@ -202,3 +202,30 @@ test('non-physical input cannot select unrelated drawing options',()=>{
   c.scenes[0].diagram.axis='vertical';
   assert.throws(()=>validateStoryboard(c),/sequence/);
 });
+test('side by side travel shares a direction and recognizes the gait before step counts',()=>{
+  for(const [dir,sign] of [['left',-1],['right',1]]){
+    const [a,b,c,d]=run('Two athletes meet at the track.',
+      'They jog a few steps together to the '+dir+'.',
+      'They walk side by side to the '+dir+'.',
+      'Both athletes give a round of applause.').scenes;
+    for(const s of [b,c])for(const ch of s.characters){
+      assert.equal(ch.facing,sign);
+      assert.ok(sign*(ch.xTo-ch.x)>100);
+      assert.equal(ch.actions[0].action,s===b?'run':'walk');
+    }
+    assert.equal(a.background,'park');
+    assert.ok(d.characters.every(c=>c.actions[0].action==='clap'));
+  }
+  const [,s]=run('Two friends walk into a room.','They walk toward each other slowly.').scenes;
+  assert.notEqual(...s.characters.map(c=>c.facing));
+});
+test('stone retains its appearance and lands before the rolling phase',async()=>{
+  const {motionPoint}=await import('../src/sequence.mjs');
+  const shots=run('A small stone falls onto the road.','The stone hits the pavement.',
+    'It bounces over a crack.','It rolls across the road.','It comes to a stop.').scenes;
+  for(const s of shots)assert.equal(s.diagram?.surface,'stone');
+  const roll=shots[3].diagram;
+  assert.equal(motionPoint(roll,.4)[1],72);
+  assert.ok(motionPoint(roll,.4)[0]<motionPoint(roll,1)[0]);
+  assert.equal(run('A marble rolls down the ramp.').scenes[0].diagram.surface,'marble');
+});

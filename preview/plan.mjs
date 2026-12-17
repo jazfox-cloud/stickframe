@@ -10,7 +10,7 @@ const rooms=[
   [/\b(gym|workout|training|exercise|weights?)\b/,'gym'],
   [/\b(classroom|teacher|students?|lesson)\b/,'classroom'],
   [/\b(kitchen|breakfast|cooking|bake|dinner)\b/,'kitchen'],
-  [/\b(garden|park|outdoors|forest)\b/,'park'],
+  [/\b(garden|park|outdoors|forest|starting line|running track|race track|at the track)\b/,'park'],
   [/\b(street|sidewalk|traffic)\b/,'street'],
   [/\b(room|bedroom|home|desk|shelf|couch|window)\b/,'room']
 ];
@@ -37,15 +37,15 @@ const titles=Object.fromEntries(itemRules.map(([,id,name])=>[id,name]));
 const gestureRules=[
   [/\b(shake hands|handshake)\b/,'handshake'],
   [/\b(hello|goodbye|hi|greet\w*|wave[sd]?|waving|welcomes?)\b/,'wave'],
-  [/\b(applaud\w*|claps?|clapping)\b/,'clap'],
+  [/\b(applaud\w*|applause|claps?|clapping)\b/,'clap'],
   [/\b(congratulat\w*|celebrat\w*|cheer\w*|success)\b/,'celebrate'],
   [/\b(dance[sd]?|dancing)\b/,'dance'],
   [/\b(bow[sd]?|thank\w*)\b/,'bow'],
   [/\b(points?|pointing|gestures?|shows?|showing)\b/,'point'],
   [/\b(write[sd]?|writing|notes? down|record(?:s|ing)?)\b/,'write'],
   [/\b(ask\w*|say[si]?|talk\w*|speak\w*|explain\w*|tells?|repl(?:y|ies)|answer[sd]?|suggest\w*)\b/,'explain'],
-  [/\b(arrive[sd]?|approach\w*|walk\w*|cross(?:es)?|stepp?\w*|enter[sd]?|meet[si]?|passes|strides?)\b/,'walk'],
   [/\b(jogs?|jogging|run(?:s|ning)?)\b/,'run'],
+  [/\b(arrive[sd]?|approach\w*|walk\w*|cross(?:es)?|stepp?\w*|enter[sd]?|meet[si]?|passes|strides?)\b/,'walk'],
   [/\b(recall\w*|listen\w*|think\w*|wonder\w*|guess\w*|ponder\w*|consider\w*|remember\w*)\b/,'think'],
   [/\b(rests?|resting|pause[sd]?|stops?|waits?|quiet|silent|stand(?:s|ing)?|still)\b/,'idle']
 ];
@@ -320,6 +320,20 @@ function conversation(s,ch,t,mem,gesture,{keepHands=false}={}){
   if(gesture==='walk'||gesture==='run'){
     const aside=/\baside|back away|move back\b/.test(t);
     const through=mem.door&&/\b(through|past|enter\w*)\b/.test(t);
+    // In a travelling two-shot preserve the separation, not the facing
+    // directions of a conversation. Do not redirect an explicit approach.
+    if(!keepHands&&!mem.door&&!aside&&both&&/\b(together|side by side|alongside|in tandem)\b/.test(t)&&
+        !/\b(towards?|meet\w*|each other|approach\w*|apart)\b/.test(t)){
+      const sign=/\bleft(?:ward)?\b/.test(t)?-1:1;
+      for(const c of [ch,guest]){
+        c.facing=sign;
+        c.x=(c===ch?325:755)-sign*112;
+        c.actions=[{at:0,action:gesture}];
+        move(c,c.x+224*sign,.73);then(c,'idle',.79);
+        mem[c===ch?'left':'right']=c.xTo;
+      }
+      return;
+    }
     for(const c of both?[ch,guest]:[speaking]){
       const left=c===ch;
       const dest=through?both?(left?375:705):(left?490:590):aside?(left?215:865):(left?310:770);

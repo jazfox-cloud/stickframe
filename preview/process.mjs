@@ -1,7 +1,7 @@
 // A qualitative insert needs evidence of both a subject and a physical change.
 // Resolve one uninterrupted thread at a time. Never rewrite the spoken line.
 const water=/\b(water(?= .*freez)|puddles?|ice(?: cubes?)?|meltwater|wet (?:patch|spot)|water vapor|droplets?|dew)\b/;
-const flight=/\b(paper (?:airplane|plane|glider)|glider|ball|basketball|tennis ball|marble|rubber ball|pebble)\b/;
+const flight=/\b(paper (?:airplane|plane|glider)|glider|ball|basketball|tennis ball|marble|rubber ball|stone|pebble)\b/;
 const growth=/\b(seed|seedling|sprout|bean|sapling|plant|bulb)\b/;
 const power=/\b(lamp|light bulb|lightbulb|bulb|speakers?|headphones?|radio)\b/;
 const soft=/\b(clay|dough|putty)\b/;
@@ -55,7 +55,7 @@ const link={
   zip:/\b(it|zip\w*|slider|teeth|fabric|cloth|tab|track|seam|bag|coat|jacket|tent|pouch|pull\w*)\b/,
   water:/\b(it|ice|water|wet|sun\w*|edges?|surface|liquid|pavement|sidewalk|ground|air|vapor|frost|drops?|droplets?|evaporat\w*|melt\w*|dry|freeze\w*)\b/,
   seed:/\b(it|roots?|leaves|leaf|stem|seed\w*|shoot|flower|petals?|soil|bloom\w*|sprout\w*)\b/,
-  object:/\b(it|this|ball|plane|nose|glider|marble|pebble|ground|flight)\b/,
+  object:/\b(it|this|ball|plane|nose|glider|marble|stone|pebble|ground|flight)\b/,
   connection:/\b(it|plug\w*|socket|cord|jack|power|cable|wire|sound|audio|light|music|signal|current)\b/,
   form:/\b(it|clay|putty|dough|potter|bowl|rim|shape|edges?|hands?|surface|lump)\b/
 };
@@ -116,8 +116,10 @@ export function planProcesses(lines){
     if(!event&&!named&&!/\b(stays?|remains?|still|closer|edges?|surface|check\w*|watch\w*)\b/.test(t)){
       prior=null;return;
     }
-    prior={subject,kind,to};
-    return {subject,from,to,title,unclear:!event&&!named,
+    const surface=subject==='ball'?(/\b(stone|pebble)\b/.test(t)?'stone':/\bmarble\b/.test(t)?'marble':
+      /\b(basketball|ball)\b/.test(t)?undefined:prior?.surface):undefined;
+    prior={subject,kind,to,surface};
+    return {subject,from,to,title,...(surface?{surface}:{}),unclear:!event&&!named,
       ...(kind==='water'&&/\b(sun\w*|sunlight)\b/.test(t)&&title==='Warming'?{sun:true}:{})};
   });
   // Choose an axis for a continuous flight, including its establishing
