@@ -179,3 +179,11 @@ footer nav{font-size:14px;gap:17px}article{margin:40px auto;font-size:16px}artic
 footer nav{flex-wrap:wrap;justify-content:center}
 footer a[href^="mailto:"]{overflow-wrap:anywhere}
 @media(max-width:540px){footer nav{row-gap:12px}}
+.measureChoice{background:#fff4c3;border-bottom:1px solid #dec357}
+.measureChoice .wrap{display:flex;align-items:center;gap:12px;padding:10px 0;font-size:14px}
+.measureChoice p{flex:1}.measureChoice a,#privacyChoices{text-decoration:underline}
+.measureChoice button{border:1px solid;border-radius:8px;background:white;font-size:14px;padding:9px 16px}
+.measureChoice button:hover{background:var(--sun)}
+#privacyChoices{font-weight:inherit;font-size:inherit}
+#choiceResult:empty{display:none}
+@media(max-width:880px){.measureChoice .wrap{flex-wrap:wrap;gap:8px}.measureChoice p{flex-basis:100%}.measureChoice button{flex:1}}

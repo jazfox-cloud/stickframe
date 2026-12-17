@@ -21,7 +21,7 @@ Open [the local editor](http://127.0.0.1:8936/). Only the generated `kit-static/
 - `web/app.mjs` loads the new controls only on pages with `data-kit`. Landscape uses the optional stage in `site/stage.mjs`. The original portrait renderer keeps its camera controls and transitions. The standard QA geometry describes portrait. Landscape smoke tests separately draw all five scenes and sample the canvas. Inspect actual exports for creative quality.
 - The gallery estimates duration without narration. Voice synthesis in a browser worker replaces those estimates with audio timings. The first use may download roughly 90 MB plus runtime assets. Browser support for H.264 and AAC is required for MP4 export.
 - The guide sample is a smaller encode of the browser export of the spare key template with Heart, Color doodle, portrait and captions enabled. No personal data or credentials are needed to build it.
-- No remote inference provider, upload service, signup, analytics or email delivery is enabled. Feedback is a local summary with an explicit copy button. Scripts are not saved on reload.
+- No remote inference provider, upload service, signup or automatic email delivery is enabled. The canonical site uses opt-in GA4, with enhanced measurement off. Cloudflare Bulk Redirects list `stickmankit_to_apex` covers www and the stable Pages alias, preserving paths and queries. Feedback is a local summary with an explicit copy button. Scripts are not saved on reload.
 
 ## Git-backed Pages
 

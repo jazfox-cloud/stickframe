@@ -716,6 +716,7 @@ async function exportMp4() {
       stats.exportTime=seconds(started);
       stats.firstDownloadRequestTime??=seconds(0);
       stats.exports++;
+      if(kit)document.dispatchEvent(new Event('video_export_ready'));
       made.add(lines(rawBoard));
       stats.projects=made.size;
       if(made.size===2)stats.secondProjectTime??=seconds(0);
@@ -869,7 +870,7 @@ async function initStudio(){
       if(kit)$('message').textContent='Use the pencil on a scene to edit its actions and props.';
       if($('voiceSel').value && !await synthesizeAll())return;
       playhead=0;drawAt(0);
-      if(kit){kit.showPlayer();startPlayback(0)}
+      if(kit){kit.showPlayer();startPlayback(0);document.dispatchEvent(new Event('animation_preview'))}
     });
   };
   if($('ask')) $('ask').onclick=()=>{

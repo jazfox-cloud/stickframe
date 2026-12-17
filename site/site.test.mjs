@@ -32,7 +32,6 @@ test('index directives match the build, pages have local assets and valid links'
   if(live){
     assert.match(read('robots.txt'),/User-agent: \*\nAllow: \/\nSitemap: https:\/\/stickmankit\.com\/sitemap.xml/);
     assert.doesNotMatch(read('_headers'),/X-Robots-Tag: noindex/);
-    assert.match(read('_redirects'),/stickmankit\.pages\.dev\/\* https:\/\/stickmankit\.com\/:splat 301/);
   }else{
   assert.match(read('robots.txt'),/Disallow: \//);
   assert.match(read('_headers'),/X-Robots-Tag: noindex/);
@@ -101,6 +100,45 @@ test('Pages build includes the real mobile icons and rejects regressions in isol
   });
   assert.ok(read('_headers').includes('Cross-Origin-Embedder-Policy: require-corp'));
   assert.ok(read('_headers').includes('Cross-Origin-Opener-Policy: same-origin'));
-  assert.equal(read('_redirects').trim(),process.env.KIT_PUBLIC==='1'?
-    ['stickmankit.pages.dev','www.stickmankit.com'].map(h=>'https://'+h+'/* https://stickmankit.com/:splat 301').join('\n'):'');
+  assert.equal(read('index.html').includes('/analytics.mjs'),process.env.KIT_PUBLIC==='1');
+  assert.ok(!read('404.html').includes('/analytics.mjs'));
+  assert.match(read('privacy/index.html'),/only if you choose Allow analytics/);
+});
+
+import {runInNewContext} from 'node:vm';
+function consent(origin='https://stickmankit.com',pathname='/'){
+  const elements={},listeners={},tags=[],values={},window={};
+  window.self=window.top=window;
+  window.addEventListener=(k,f)=>listeners[k]=f;
+  const el=k=>elements[k]??={hidden:true,focus(){}};
+  const document={title:'Maker',querySelector:()=>({href:'https://stickmankit.com/'}),
+    getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
+  const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
+  runInNewContext(read('analytics.mjs'),{window,document,localStorage,location:{origin,pathname,search:'?script=do-not-export',hash:'#private'}});
+  return {el,tags,listeners,values,events:()=>window.dataLayer?.map(a=>Array.from(a))||[]};
+}
+test('analytics never starts on previews, unknown paths or before opt-in',()=>{
+  for(const c of [consent('https://stickmankit.pages.dev'),consent('http://localhost'),consent(undefined,'/private')]){
+    assert.equal(c.el('accept').onclick,undefined);assert.equal(c.events().length,0);
+  }
+  const c=consent();
+  assert.equal(c.tags.length,0);
+  assert.equal(c.events()[0][2].analytics_storage,'denied');
+  c.el('decline').onclick();c.listeners.animation_preview();
+  assert.equal(c.tags.length,0);
+  assert.equal(c.events().filter(e=>e[0]==='event').length,0);
+});
+test('only safe paths and action names are counted, never script text or export filenames',()=>{
+  const c=consent();
+  c.el('accept').onclick();c.el('accept').onclick();
+  assert.equal(c.tags.length,1);
+  c.listeners.video_export_ready({detail:'do-not-export.mp4'});
+  const events=()=>c.events().filter(e=>e[0]==='event');
+  assert.deepEqual(Array.from(events(),e=>e[1]),['page_view','video_export_ready']);
+  assert.equal(events()[0][2].page_location,'https://stickmankit.com/');
+  assert.doesNotMatch(JSON.stringify(c.events()),/do-not-export|private/);
+  for(const k of ['ad_user_data','ad_personalization','ad_storage'])assert.equal(c.events()[1][2][k],'denied');
+  c.el('decline').onclick();c.listeners.animation_preview();
+  assert.equal(events().length,2);
+  assert.deepEqual(Object.values(c.values),['deny']);
 });
