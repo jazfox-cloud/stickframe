@@ -119,7 +119,7 @@ test('animated inserts stay within the declared diagram bounds in all studio sty
   for(const style of ['color','modern','bw','whiteboard']){
     const theme=getTheme(style);
     for(const [subject,poses] of Object.entries({
-      water:'ice slush wet warm thin dry drops',seed:'seed root shoot leaves bloom',
+      zip:'jammed clear open closed',water:'ice slush wet warm thin dry drops',seed:'seed root shoot leaves bloom',
       plane:'ready high flying falling ground',ball:'high bounce ground rolling rest',
       lamp:'on muted off on',speaker:'on off on',clay:'round bowl flat',dough:'round flat round'
     })){
@@ -146,4 +146,59 @@ test('a pair introduced by their jobs can take turns without swapping identity',
   assert.equal(c.characters[0].actions[0].action,'explain');
   assert.equal(d.characters[1].actions[0].action,'listen');
   assert.equal(run('A teacher and a book share the spotlight.').scenes[0].characters.length,1);
+});
+test('vertical motion keeps one horizontal anchor from release through rebound',async()=>{
+  const {motionPoint}=await import('../src/sequence.mjs');
+  const b=run('A marble hangs above a tile.','It drops straight down toward the tile.',
+    'The marble hits the ground.','It rebounds into the air.','It lands on the tile again.');
+  for(const s of b.scenes)for(let f=0;f<=30;f++)assert.equal(motionPoint(s.diagram,f/30)[0],0);
+  const [s]=run('A ball rolls across the court.').scenes;
+  assert.ok(motionPoint(s.diagram,1)[0]>motionPoint(s.diagram,0)[0]);
+});
+test('paired performers stay in the frame before a reciprocal gesture',()=>{
+  const b=run('Two musicians arrive on stage.','One greets the other with a wave.',
+    'They dance together for the audience.','Both performers bow to the audience.',
+    'They smile at each other.');
+  for(const s of b.scenes)assert.equal(s.characters.length,2);
+  assert.ok(b.scenes[3].characters.every(c=>c.actions[0].action==='bow'));
+  assert.equal(run('Two oranges roll across the table.').scenes[0].characters.length,1);
+});
+test('the type of output determines the title after unplugging',()=>{
+  const [a,b,c]=run('The lamp shines on a table.','I disconnect the power cord.',
+    'The light remains off during dinner.').scenes;
+  assert.equal(b.diagram.to,'off');
+  assert.equal(c.text.content,'Off');
+});
+test('a sink used as a location does not imply downward motion',()=>{
+  const [a,b,c,d,e]=run('A foam block rests by the sink.','You compress the foam gently.',
+    'The edges move closer together.','You let go of it.','It returns to its original shape.').scenes;
+  assert.deepEqual([a,b,c,d,e].map(s=>s.diagram?.change),['rest','compress','compressed','release','rest']);
+  for(const s of [a,b,c,d,e])assert.equal(s.diagram.material,'foam');
+  assert.ok(!run('The window overlooks a kitchen sink.').scenes[0].diagram);
+  assert.equal(run('A stone sinks in the pond.').scenes[0].diagram.change,'fall');
+});
+test('fastener movement requires a clear track',()=>{
+  sequence('zip','jammed jammed clear open closed'.split(' '),
+    'The zip on my tent is jammed.','I pull the slider down.',
+    'I free the trapped cloth.','The slider travels down smoothly.','I zip it back up.');
+  assert.ok(!run('The postal zip code is missing.').scenes[0].diagram);
+});
+test('an indirect squeeze preserves the material, plain storage is not a squeeze',()=>{
+  const shots=run('A cushion sits on the sofa.','You press it between your palms.',
+    'You relax your grip slowly.','Place a book beside the cushion.').scenes;
+  assert.deepEqual(shots.slice(0,3).map(s=>s.diagram?.material),['foam','foam','foam']);
+  assert.equal(shots[1].diagram?.change,'compress');
+  assert.ok(!shots[3].diagram);
+});
+test('a plural object and the word both do not establish a human cast',()=>{
+  const s=run('Two balls meet on a table.','Both balls roll toward the edge.').scenes;
+  for(const frame of s)assert.equal(frame.characters.length,1);
+});
+test('non-physical input cannot select unrelated drawing options',()=>{
+  const b=run('My jacket zipper is stuck.');
+  b.scenes[0].diagram.to='open';
+  assert.throws(()=>validateStoryboard(b),/sequence/);
+  const c=run('An ice cube is melting.');
+  c.scenes[0].diagram.axis='vertical';
+  assert.throws(()=>validateStoryboard(c),/sequence/);
 });

@@ -1373,10 +1373,18 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
       }else if(['compress','compressed','release','rest'].includes(mode)){
         const squeeze=mode==='compress'?f:mode==='release'?1-f:mode==='compressed'?1:0;
         const x=112-46*squeeze,y=94+42*squeeze;
-        BL(0,0,x,y,P.orange,51);
-        if(theme.fillProps)BL(-x*.4,-y*.45,10,16,theme.bg,52);
+        if(el.material==='foam'){
+          const h=73+20*squeeze;
+          B(-x,-h,2*x,2*h,18,theme.fillProps?P.yellow:theme.bg,51);
+          for(const [a,b] of [[-.62,.4],[-.31,-.36],[.59,-.52],[.25,.3]])
+            BL(x*a,h*b,8,9,P.orange,52);
+        }else{
+          BL(0,0,x,y,P.orange,51);
+          if(theme.fillProps)BL(-x*.4,-y*.45,10,16,theme.bg,52);
+        }
         const out=mode==='release'||mode==='rest';
-        for(const k of [-1,1])arrow(k*(x+66),0,out?k:-k,0);
+        if(mode!=='rest'||el.material!=='foam')
+          for(const k of [-1,1])arrow(k*(x+66),0,out?k:-k,0);
       }else if(mode==='extend'||mode==='shrink'){
         const grow=mode==='extend',start=grow?178:516,end=grow?516:178;
         const width=lerp(start,end,f);

@@ -8,6 +8,12 @@ const soft=/\b(clay|dough|putty)\b/;
 const uncertain=/\b(not|never|no|unless|if|before|might|would|could|may|without|avoid\w*|cannot|skip\w*|pretend\w*)\b|n['’]t\b|\?/;
 const metaphors=/\b(seed of|ball of light|break the ice|ice cream|steam engine|ball is in|ball rolling on|grow an idea|public speaker|light bulb moment|hot water with|plant a tree|plant a bug|speaker at|speaker of|speaker (?:gives|asks|explains|says|talks|addresses))\b/;
 const changes={
+  zip:[
+    [/\b(free[sd]?|unstick\w*|loosen\w*|untrap\w*|clear\w*|remove\w*|pull\w* .*(?:aside|away|out|side))\b/,'clear','Clear'],
+    [/\b(jam\w*|stuck|caught|trapped|snag\w*|wedged)\b/,'jammed','Stuck'],
+    [/\b(unzip\w*|open\w*|down\w*|apart|separate\w*)\b/,'open','Open'],
+    [/\b(close\w*|up\w*|together|shut|join\w*)\b/,'closed','Closed']
+  ],
   water:[
     [/\b(dry|dried|dries|completely evaporated|evaporates completely|all gone|disappears?)\b/,'dry','Dry'],
     [/\b(freez\w*|refreez\w*|frozen|solidifies?|turns? (?:back )?(?:to|into) ice)\b/,'ice','Freeze'],
@@ -46,6 +52,7 @@ const changes={
   ]
 };
 const link={
+  zip:/\b(it|zip\w*|slider|teeth|fabric|cloth|tab|track|seam|bag|coat|jacket|tent|pouch|pull\w*)\b/,
   water:/\b(it|ice|water|wet|sun\w*|edges?|surface|liquid|pavement|sidewalk|ground|air|vapor|frost|drops?|droplets?|evaporat\w*|melt\w*|dry|freeze\w*)\b/,
   seed:/\b(it|roots?|leaves|leaf|stem|seed\w*|shoot|flower|petals?|soil|bloom\w*|sprout\w*)\b/,
   object:/\b(it|this|ball|plane|nose|glider|marble|pebble|ground|flight)\b/,
@@ -53,6 +60,8 @@ const link={
   form:/\b(it|clay|putty|dough|potter|bowl|rim|shape|edges?|hands?|surface|lump)\b/
 };
 function recognize(t,context){
+  if(/\b(zippers?|zip)\b/.test(t)&&!/\bzip (?:code|file|archive)\b/.test(t)&&
+      /\b(slider|teeth|zipper|stuck|jammed|unzip\w*)\b/.test(context))return ['zip','zip','closed'];
   if(soft.test(t))return [/\bdough\b/.test(t)?'dough':'clay','form','round'];
   if(water.test(t)&&/\b(ice|melt\w*|puddles?|evaporat\w*|condens\w*|dry|freez\w*|dew)\b/.test(context))
     return ['water','water',/\bice\b/.test(t)&&!/\b(?:into|to) ice\b/.test(t)?'ice':/\b(vapor|dew|condens\w*)\b/.test(t)?'dry':'wet'];
@@ -64,11 +73,11 @@ function recognize(t,context){
     return ['seed','seed',/\b(seedling|sapling|sprout)\b/.test(t)?'shoot':'seed'];
 }
 const stages=['seed','root','shoot','leaves','bloom'];
-const initialTitle={water:'Water',ice:'Ice',ball:'Ball',plane:'Glider',seed:'Seed',lamp:'Lamp',speaker:'Audio',dough:'Dough',clay:'Clay'};
+const initialTitle={zip:'Zipper',water:'Water',ice:'Ice',ball:'Ball',plane:'Glider',seed:'Seed',lamp:'Lamp',speaker:'Audio',dough:'Dough',clay:'Clay'};
 export function planProcesses(lines){
   const context=lines.join(' ').toLowerCase();
   let prior;
-  return lines.map(line=>{
+  const shots=lines.map(line=>{
     const t=line.toLowerCase();
     if(uncertain.test(t)||metaphors.test(t)){prior=null;return;}
     // A brief look at the driving mechanism does not replace the material.
@@ -84,9 +93,14 @@ export function planProcesses(lines){
     const event=changes[kind].find(([re])=>re.test(t));
     let to=event?.[1]??from;
     let title=event?.[2]??initialTitle[subject];
+    if(kind==='zip'){
+      if(!same&&(to==='jammed'||/\b(is|already|remains?|stays?)\b/.test(t)))from=to;
+      if(from==='jammed'&&to!=='clear'){to=from;title='Stuck';}
+      if(to==='clear'&&from!=='jammed'){to=from;title='Clear';}
+    }
     if(kind==='connection'){
-      if(to==='muted'&&from==='off')to='off';
       if(to==='muted'&&subject==='lamp')title='Off';
+      if(to==='muted'&&from==='off')to='off';
       if(to==='on'&&from==='muted')title=subject==='lamp'?'Light':'Sound';
       if(!same&&/\b(is|already|remains?|stays?|lies?)\b/.test(t))from=to;
     }
@@ -103,6 +117,20 @@ export function planProcesses(lines){
       prior=null;return;
     }
     prior={subject,kind,to};
-    return {subject,from,to,title,unclear:!event&&!named};
+    return {subject,from,to,title,unclear:!event&&!named,
+      ...(kind==='water'&&/\b(sun\w*|sunlight)\b/.test(t)&&title==='Warming'?{sun:true}:{})};
   });
+  // Choose an axis for a continuous flight, including its establishing
+  // shot. The next unrelated shot must not inherit this constraint.
+  for(let i=0;i<shots.length;){
+    if(shots[i]?.subject!=='ball'){i++;continue;}
+    const start=i;
+    while(shots[i]?.subject==='ball')i++;
+    const segment=lines.slice(start,i).join(' ').toLowerCase();
+    if(/\b(straight (?:down|up)|vertical\w*|directly (?:down|up)|in place|drops?|falls?|bounc\w*)\b/.test(segment)&&
+        !/\b(across|left|right|forward|sideways|roll\w*|throw\w*|toss\w*)\b/.test(segment)){
+      for(const shot of shots.slice(start,i))shot.axis='vertical';
+    }
+  }
+  return shots;
 }

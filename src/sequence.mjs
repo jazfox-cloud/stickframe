@@ -3,18 +3,21 @@ import {clamp,lerp,roundRectPath} from './drawutil.mjs';
 const flight=['ready','high','flying','falling','ground','bounce','rolling','rest'];
 const growth=['seed','root','shoot','leaves','bloom'];
 const form=['round','flat','bowl'],power=['on','muted','off'];
-const states={water:['ice','slush','wet','warm','thin','dry','drops'],
+const states={zip:['closed','jammed','clear','open'],water:['ice','slush','wet','warm','thin','dry','drops'],
   ball:flight,plane:flight,seed:growth,lamp:power,speaker:power,clay:form,dough:form};
 export function validSequence(d){
   if(typeof d.subject!=='string'||!Object.hasOwn(states,d.subject))return false;
   const allowed=states[d.subject];
+  if(d.axis!=null&&(d.subject!=='ball'||d.axis!=='vertical'))return false;
+  if(d.sun!=null&&(d.subject!=='water'||typeof d.sun!=='boolean'))return false;
+  if(d.subject==='zip'&&d.from==='jammed'&&!['jammed','clear'].includes(d.to))return false;
   return d.qualitative===true&&!d.items?.length&&allowed.includes(d.from)&&allowed.includes(d.to);
 }
 const smooth=x=>x*x*(3-2*x);
 const part=(f,a,b)=>smooth(clamp((f-a)/(b-a),0,1));
 const positions={ready:[-220,72],high:[-214,-87],flying:[20,-77],falling:[102,4],
   ground:[154,72],bounce:[184,-32],rolling:[212,72],rest:[248,72]};
-export function motionPoint({from,to,subject},f){
+export function motionPoint({from,to,subject,axis},f){
   const [x,y]=positions[from],[endX,endY]=positions[to];
   const plane=subject==='plane';
   const lift=to==='high',roll=to==='rolling'||to==='rest';
@@ -28,7 +31,7 @@ export function motionPoint({from,to,subject},f){
     else if(to==='flying')h-=4*f*(1-f)*(y>0?85:22);
     else if(endY>y)h=lerp(y,endY,f*f);
   }
-  const xPos=lerp(x,endX,u);
+  const xPos=axis==='vertical'?0:lerp(x,endX,u);
   const tilt=plane?lerp(from==='falling'?.34:0,to==='falling'?.34:0,f):(xPos+220)/32;
   return [xPos,h,tilt];
 }
@@ -77,6 +80,28 @@ export function drawSequence(c,d,theme,fraction){
       c.beginPath();c.moveTo(0,-31);c.bezierCurveTo(24,-20,24,20,0,31);paint(null,4);
       oval(-12,-13,7,5,bg,0);
     }
+  }else if(subject==='zip'){
+    // Teeth meet below the pull. A caught fold pins the pull until freed.
+    const opening=lerp(+(from==='open'),+(to==='open'),u);
+    const stuck=lerp(+(from==='jammed'),+(to==='jammed'),u);
+    const y=-87+165*opening;
+    for(const j of [-1,1]){
+      const edge=h=>j*(8+Math.max(0,y-h)*.53);
+      line([[j*207,-129],[edge(-129),-129],[edge(y),y],[j*8,129],[j*207,129]],5,ink,p.blue);
+      for(let h=-113;h<125;h+=21){
+        const x=edge(h);
+        box(x+(j<0?-16:-4),h,20,10,3,bg,3);
+      }
+    }
+    const fold=lerp(148,6,stuck);
+    if(stuck||from==='clear'||to==='clear'){
+      c.globalAlpha=stuck;
+      line([[181,-114],[fold,y+12],[159,-13]],5,ink,p.orange);
+      c.globalAlpha=1;
+    }
+    box(-25,y-22,50,50,12,p.yellow,5);
+    box(-10,y,20,58,8,bg,5);
+    oval(0,y+44,4,4,ink,0);
   }else if(subject==='water'){
     const phase={ice:[1,0],slush:[.61,.66],wet:[0,1],warm:[0,1],thin:[0,.42],dry:[0,0],drops:[0,0]};
     const [ice,water]=phase[from].map((v,i)=>lerp(v,phase[to][i],u));
@@ -91,7 +116,7 @@ export function drawSequence(c,d,theme,fraction){
       line([[-66,-123],[-39,-150]],9,bg);
       line([[-64,-94],[-30,-128]],7,bg);c.restore();
     }
-    if(to==='warm'||to==='thin'||to==='dry'&&from!=='dry'){
+    if(d.sun||to==='warm'||to==='thin'||to==='dry'&&from!=='dry'){
       oval(213,-77,34,34,p.yellow);rays(213,-77,8,46,14);
     }
     if(to==='thin'||to==='dry'&&from!=='dry'){

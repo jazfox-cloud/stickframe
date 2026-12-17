@@ -5,6 +5,7 @@ import {planProcesses} from './process.mjs';
 import {check,tableTarget} from './director.mjs';
 
 const rooms=[
+  [/\b(stage|concert|theater|theatre|auditorium)\b/,'stage'],
   [/\b(office|inbox|emails?|colleagues?|coworkers?)\b/,'office'],
   [/\b(gym|workout|training|exercise|weights?)\b/,'gym'],
   [/\b(classroom|teacher|students?|lesson)\b/,'classroom'],
@@ -431,7 +432,8 @@ function illustrate(s,ch,t,mem){
   const draw=t.match(/^(?:the |a |an )?([a-z]+) (?:takes?|absorbs?|draws?|pulls?|receives?) (?:the )?([a-z]+) from (?:your |the |a |an )?([a-z]+)[.!]?$/);
   const send=t.match(/^(?:the |a |an )?([a-z]+) (?:sends?|gives?|passes?|transfers?|supplies?) (?:the )?([a-z]+) to (?:your |the |a |an )?([a-z]+)[.!]?$/);
   const transfer=draw||send;
-  const matches=changes.filter(([re])=>re.test(t));
+  const motionText=t.replace(/\b(?:(?:a|the|my|your|our|this|that) |(?:kitchen|bathroom|utility) )(?:\w+ )?sink\b/g,'');
+  const matches=changes.filter(([re])=>re.test(motionText));
   const liquid=/\b(water|liquid|tide|fluid) (level|surface)\b/.test(t);
   const follows=t.match(/\bfollows? (?:the )?(water|liquid|surface|tide|fluid) (up|down)\b/);
   if(!matches.length&&liquid&&/\bdrop(?:s|ped|ping)?\b/.test(t))matches.push([null,'fall','Falling']);
@@ -440,8 +442,10 @@ function illustrate(s,ch,t,mem){
   const graphic={x:540,y:532,scale:1.22,qualitative:true};
   // Retain a single shape through compression and recovery. Require
   // explicit material/action context, not just an adjective like "soft".
-  const squeeze=/\b(squeez\w*|compress\w*|squish\w*)\b/.test(t)&&
-    /\b(foam|rubber|sponge|ball|balloon|dough|clay|cushion|pillow)\b/.test(t);
+  const foam=/\b(foam|sponge|cushion|pillow)\b/.test(t);
+  const atRest=foam&&/\b(rests?|sits?|lies?|on the|beside|at rest)\b/.test(t);
+  const squeeze=/\b(squeez\w*|compress\w*|squish\w*|press\w* .*(?:between|together|inward))\b/.test(t)&&
+    (/\b(foam|rubber|sponge|ball|balloon|dough|clay|cushion|pillow)\b/.test(t)||mem.shape&&anaphor.test(t));
   const recovery=mem.shape&&/\b(release\w*|relax\w*|let go|springs? back|bounces? back|returns? to)\b/.test(t);
   const continuing=mem.shape&&matches.length===1&&['closer','extend','apart'].includes(matches[0][1])&&
     /\b(it|sides|ends|edges|shape|rubber|sponge|ball|balloon|dough|clay|cushion|pillow)\b/.test(t);
@@ -449,11 +453,12 @@ function illustrate(s,ch,t,mem){
   if(floating&&!matches.length){
     s.diagram={...graphic,type:'change',change:'float-up',levelPose:'low'};
     label(s,'Floating');
-  }else if(squeeze||recovery||continuing){
+  }else if(squeeze||recovery||continuing||atRest){
     const relaxing=recovery||continuing&&matches[0][1]==='apart';
-    const change=relaxing?(mem.shape==='rest'?'rest':'release'):mem.shape==='compressed'?'compressed':'compress';
+    const change=atRest&&!squeeze&&!continuing?'rest':relaxing?(mem.shape==='rest'?'rest':'release'):mem.shape==='compressed'?'compressed':'compress';
     s.diagram={...graphic,type:'change',change};
-    label(s,squeeze?'Squeeze':recovery?'Release':matches[0][2]);
+    if(foam||mem.material==='foam'&&mem.shape&&(!squeeze||anaphor.test(t)))s.diagram.material='foam';
+    label(s,squeeze?'Squeeze':recovery?'Release':continuing?matches[0][2]:'At rest');
   }else if(ends&&ends[0]!==ends[1]&&ends.every(x=>x.length<=14&&!/^(?:it|they|he|she|you|i|we|them|him|her)$/.test(x))){
     if(transfer)label(s,transfer[2][0].toUpperCase()+transfer[2].slice(1));
     s.diagram={...graphic,type:'arrow-flow',items:ends.map(x=>({label:x[0].toUpperCase()+x.slice(1)}))};
@@ -793,6 +798,10 @@ function processShot(s,ch,t,last){
 export function planScript(lines){
   const identify=namedPair(lines);
   const inserts=planProcesses(lines);
+  // Reciprocal action plus a plural introduction is evidence for two actors
+  // even when the occupation is unknown. Do not infer a pair from count alone.
+  const pairedIntro=/^two (?:\w+ )?(?:\w+(?:ers|ors|ists|ians)|athletes|kids|parents|guests|artists|pupils) (?:meet|arrive|walk|wave|dance|talk|perform|stand|wait|enter|greet|run|sit)\b/i.test(lines[0])
+    &&lines.slice(1).some(l=>/\b(each other|one another|both|the other)\b/i.test(l));
   let lastDiagram;
   const corpus=lines.join(' ').toLowerCase();
   const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
@@ -803,7 +812,7 @@ export function planScript(lines){
     const priorDiagram=lastDiagram;lastDiagram=null;
     const lastLevel=mem.level;
     mem.level=null;
-    if(pair.test(t)){
+    if(pair.test(t)||pairedIntro&&i===0){
       mem.duo=true;
       characters.guest={look:{hair:'bun',shirt:'green'}};
     }
@@ -821,7 +830,7 @@ export function planScript(lines){
       /\b(accept\w*|takes?|thank\w*)\b/.test(reply)&&!stop.test(reply)&&
       !/\b(no|decline\w*|refuse\w*|reject\w*|not)\b/.test(reply);
     const physical=small==='coffee'?(!kind&&(giving||accepted)):['key','coins','phone'].includes(small)&&!!(kind||giving);
-    const introduction=identify&&i===0;
+    const introduction=(identify||pairedIntro)&&i===0;
     const id=introduction?null:physical?small:resolve(t,mem);
     const previous=mem.cargo?.id===id?mem.cargo:null;
     const subject=partner.test(t)?'guest':/^(?:you|i|we|one)\b/.test(t)?'host':previous?.owner||'host';
@@ -836,13 +845,13 @@ export function planScript(lines){
       camera:{from:{x:510,y:1050,zoom:1.06},to:{x:510,y:1090,zoom:1.16}}};
     const insert=inserts[i];
     if(insert&&!mem.duo&&!physical){
-      const {subject,from,to,title,unclear}=insert;
-      s.diagram={type:'sequence',subject,from,to,x:540,y:542,scale:1.37,qualitative:true};
+      const {title,unclear,...motionDiagram}=insert;
+      s.diagram={type:'sequence',...motionDiagram,x:540,y:542,scale:1.37,qualitative:true};
       label(s,title);
       s.background='plain';
       ch.x=402;
       ch.gaze=[{at:0,x:.38,y:-.84}];
-      ch.actions=[{action:from===to?'think':'point',at:0},{action:'explain',at:.68}];
+      ch.actions=[{action:insert.from===insert.to?'think':'point',at:0},{action:'explain',at:.68}];
       s.camera={from:{x:540,y:910,zoom:1},to:{x:540,y:900,zoom:1.04}};
       if(unclear)review(s,'Only the last known state is shown. Check this step.');
       mem.item=null;mem.shape=null;mem.binActive=false;
@@ -1045,6 +1054,7 @@ export function planScript(lines){
     // the audience to track a specific mug across hand and table.
     if(room==='kitchen'&&(id==='coffee'||s.props.some(p=>p.id==='coffee')))s.background='plain';
     lastDiagram=s.diagram;
+    mem.material=s.diagram?.material;
     const deformation=s.diagram?.change;
     if(deformation?.startsWith('float-'))mem.level=s.diagram.levelPose==='low'?'float-down':deformation;
     mem.shape=['compress','compressed'].includes(deformation)?'compressed':
