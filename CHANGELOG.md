@@ -3,6 +3,27 @@
 All dates are the day the version was frozen/delivered. Cost note for every
 version: **$0 paid API** — local models and deterministic code only.
 
+## round4 — 2026-12-16 (Codex patch + contact + process + camera)
+
+Branch `muse/round4-contact-process-camera` off `604ca81`; frozen/prior
+branches untouched. $0, zero remote inference, no
+web/preview/Workers/prompt/deploy changes.
+
+- Codex `engine.patch` (SHA-256 `97beaf3b…` verified) applied whole
+  after `git apply --check`; 54 tests.
+- A: `holds[].contact` grip-point derivation (layout `PROP_GRIPS`),
+  bend/step-in/weight-shift, QA `contact` (arrival ≤15px, held ≤20px,
+  bottom-surface ≤5px; too-far/wrong-offset/floating/early-release
+  intercepted). Key/mug/phone, two facings, 24/30fps error curve.
+- B: `scene.process` pour (tilt about grip, stream follows spout,
+  soil darkens / cup level rises only when earned) + linkage
+  (brake caliper / vise jaw clamp, wheel decelerates, release
+  separates). New props watering-can/cup/brake-wheel/vise. QA `process`.
+- C: `prop-closeup` (authored focus track), `two-medium`, `wide`
+  cut-back; QA `camera-occlusion` with per-frame metrics.
+- 59 tests pass; V2 fixes-on PASS (18 checks), fixes-off exactly 5
+  failures. Spec: `docs/round4-contact-process-camera.md`.
+
 ## round3 — 2026-12-16 (Codex patch + pickup + store/retrieve/give + yield/pass)
 
 Branch `muse/round3-pickup-store-duo` off `d4d9a23`; frozen/prior

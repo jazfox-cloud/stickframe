@@ -19,6 +19,8 @@ export const PROPS = [
   'checkmark', 'arrow-sign',
   // seated focus-task family (generic props with state variants):
   'open-book', 'side-table', 'tote-bag',
+  // round 4 process props (pour / linkage):
+  'watering-can', 'cup', 'brake-wheel', 'vise',
 ];
 export const DIAGRAMS = [
   'bar-chart', 'donut', 'balance-scale', 'timeline',
@@ -636,7 +638,7 @@ export function drawBackground(ctx, id, theme, t = 0, frameSeed = 0, layer = 'al
 // Primary rendering is the SVG-path asset library (assets-svg.mjs) via
 // Path2D; propDraw below is the original procedural drawing, kept as the
 // fallback when no Path2D constructor is available (see drawProp).
-function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
+function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null, dyn = {}) {
   const P = theme.palette;
   const L = (x1, y1, x2, y2, s) => line(ctx, theme, x1, y1, x2, y2, seed + s, frameSeed);
   const PA = (pts, s) => path(ctx, theme, pts, seed + s, frameSeed);
@@ -807,8 +809,8 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       PO([[-92, 96], [92, 96], [112, 118], [-112, 118]], P.orange, 30);
       L(-92, 96, 92, 96, 31);
       if (propState === 'open') {
-        // dark doorway, panel swung toward viewer-left, light spill
-        B(-62, -96, 124, 192, 6, theme.fillProps ? '#33404f' : theme.inkSoft, 1);
+        // Light opening keeps passing silhouettes readable against the doorway.
+        B(-62, -96, 124, 192, 6, theme.fillProps ? '#b0d3d9' : '#e8e8e8', 1);
         PO([[-62, -96], [-118, -64], [-118, 104], [-62, 96]], P.brown, 2);
         B(-104, -44, 34, 58, 4, P.orange, 3);
         BL(-72, 8, 9, 9, P.yellow, 4);
@@ -1003,6 +1005,11 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       leaf(16, -44, -0.15, 52, 8);
       PO([[-52, 28], [52, 28], [38, 96], [-38, 96]], P.orange, 10);
       B(-60, 12, 120, 22, 8, P.red, 11);
+      // soil surface: dry light -> wet dark as dyn.level (moisture) rises
+      { const lv = clamp(dyn.level ?? 0, 0, 1);
+        const dry = [196, 154, 108], wet = [74, 48, 30];
+        const c = dry.map((v, i) => Math.round(v + (wet[i] - v) * lv));
+        BL(0, 24, 48, 11, theme.fillProps ? `rgb(${c[0]},${c[1]},${c[2]})` : null, 12); }
       break;
     }
     case 'speech-bubble': {
@@ -1125,6 +1132,64 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       L(-74, 52, 74, 52, 5);
       break;
     }
+    case 'watering-can': {
+      // body, handle (grip at local -52,-6), long spout to the right
+      // ending in a rose head at about (104,-38); tilt rotates whole prop
+      PO([[-58, -34], [34, -34], [44, 74], [-48, 74]], P.green, 1);
+      B(-64, -52, 112, 22, 9, P.blue, 2);
+      ctx.lineWidth = 11;
+      PA([[-52, -30], [-84, 2], [-52, 34]], 3); // handle
+      ctx.lineWidth = 13;
+      L(38, 18, 96, -30, 4); // spout
+      ctx.lineWidth = 9;
+      BL(104, -38, 17, 12, P.orange, 5); // rose head
+      BL(-12, 18, 20, 14, theme.fillProps ? '#ffffff' : null, 6);
+      break;
+    }
+    case 'cup': {
+      // open cup; dyn.level 0..1 liquid height inside
+      const lv = clamp(dyn.level ?? 0, 0, 1);
+      if (lv > 0.01) {
+        const topY = 66 - lv * 108;
+        PO([[-44 + (66 - topY) * 0.1, topY], [44 - (66 - topY) * 0.1, topY],
+            [38, 70], [-38, 70]], P.blue, 3);
+      }
+      PA([[-54, -52], [-42, 78], [42, 78], [54, -52]], 1);
+      L(-54, -52, 54, -52, 2);
+      break;
+    }
+    case 'brake-wheel': {
+      // wheel + rim; dyn.spin rad rotates spokes, dyn.clamp 0..1 moves
+      // caliper pads onto the rim (gap closes to contact)
+      const spin = dyn.spin ?? 0, cl = clamp(dyn.clamp ?? 0, 0, 1);
+      C(0, 0, 84, 84, 1); C(0, 0, 64, 64, 2);
+      for (let i = 0; i < 5; i++) {
+        const a = spin + i * Math.PI * 2 / 5;
+        L(0, 0, Math.cos(a) * 62, Math.sin(a) * 62, 10 + i);
+      }
+      BL(0, 0, 15, 15, P.orange, 3);
+      const gap = (1 - cl) * 28; // pad travel toward rim
+      B(-104 - gap, -58, 26, 52, 6, P.red, 4);  // outer pad -> rim at clamp
+      B(-64 + gap * 0.5, -58, 22, 52, 6, P.red, 5); // inner pad
+      L(-91 - gap, -58, -91 - gap, -96, 6); // lever arm up
+      break;
+    }
+    case 'vise': {
+      // bench vise: fixed jaw left, moving jaw closes with dyn.clamp,
+      // screw handle turns with clamp travel
+      const cl = clamp(dyn.clamp ?? 0, 0, 1);
+      B(-88, 40, 176, 34, 8, P.blue, 1); // base
+      B(-88, -44, 30, 88, 6, P.orange, 2); // fixed jaw
+      const jawX = 58 - cl * 74;
+      B(jawX, -44, 30, 88, 6, P.orange, 3); // moving jaw
+      // workpiece between jaws (visible only while gap allows)
+      if (jawX > -50) B(-56, -30, Math.max(8, jawX + 52), 58, 5, P.yellow, 4);
+      L(jawX + 30, 8, 108, 8, 5); // screw
+      const ha = cl * Math.PI * 3;
+      L(108 + Math.cos(ha) * 8, 8 + Math.sin(ha) * 34,
+        108 - Math.cos(ha) * 8, 8 - Math.sin(ha) * 34, 6);
+      break;
+    }
     default: {
       BL(0, 0, 70, 70, P.pink, 1);
       text(ctx, theme, '?', 0, 4, 80, theme.ink);
@@ -1240,10 +1305,10 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
     // new state fades in (closing/opening reads as motion).
     ctx.save(); ctx.globalAlpha = 1 - stateBlend;
     drawProp(ctx, id, theme, x, y, scale * (1 - 0.12 * Math.sin(stateBlend * Math.PI)),
-      { flip, t, frameSeed, seed, state: stateFrom });
+      { ...opts, flip, t, frameSeed, seed, state: stateFrom });
     ctx.restore();
     ctx.save(); ctx.globalAlpha = stateBlend;
-    drawProp(ctx, id, theme, x, y, scale, { flip, t, frameSeed, seed, state });
+    drawProp(ctx, id, theme, x, y, scale, { ...opts, flip, t, frameSeed, seed, state });
     ctx.restore();
     return;
   }
@@ -1253,6 +1318,7 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
   const buzz = id === 'phone' && (state === 'lit' || state === 'message')
     ? Math.sin(t * 55) * 2.2 * scale : 0;
   ctx.translate(x + buzz, y);
+  if (opts.rotate) ctx.rotate(opts.rotate * (flip ? -1 : 1));
   ctx.scale((flip ? -1 : 1) * scale, scale);
   ctx.lineWidth = 9; // local units; scales with prop
   const Ctor = injectedPath2D || globalThis.Path2D;
@@ -1271,7 +1337,17 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
     }
     propOverlay(ctx, id, theme, t, frameSeed, seed, 'post', state);
   } else {
-    propDraw(ctx, id, theme, t, frameSeed, seed, state);
+    // A tracked container has no decorative "full" blobs. Only show a
+    // clipped glimpse of the actual item, and only when explicitly full.
+    const tracked = (id === 'box' || id === 'tote-bag') && opts.contents !== undefined;
+    propDraw(ctx, id, theme, t, frameSeed, seed, tracked && state === 'full' ? 'open' : state, opts);
+    if (tracked && state === 'full' && opts.contents) {
+      const o = opts.contents, rim = id === 'box' ? -14 : -36;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(-69,rim-98,138,102); ctx.clip();
+      drawProp(ctx,o.id,theme,0,rim-19,.52,{t,frameSeed,seed:hashStr(o.item),flip:o.flip,state:o.state});
+      ctx.restore();
+    }
     // procedural fallback has no SVG base to overlay; phone state
     // still applies on top of the procedural drawing
     if (id === 'phone' && state) propOverlay(ctx, id, theme, t, frameSeed, seed, 'post', state);

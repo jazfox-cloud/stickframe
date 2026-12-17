@@ -36,8 +36,8 @@
 //   label instead of shrinking it further.
 
 import { W, H } from './drawutil.mjs';
-import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt, propPosAt } from './layout.mjs';
-import { propStateInfoAt, prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, jointsAt, DEFAULT_RELEASE_DUR, DEFAULT_PICKUP_DUR, DEFAULT_RETRIEVE_DUR } from './renderer.mjs';
+import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt, propPosAt, gripLocal, gripPointAt, propBottomAt, surfaceTopY } from './layout.mjs';
+import { propStateInfoAt, prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, jointsAt, contactTargetAt, processStateAt, pourGeometry, DEFAULT_RELEASE_DUR, DEFAULT_PICKUP_DUR, DEFAULT_RETRIEVE_DUR } from './renderer.mjs';
 import { charXAt } from './layout.mjs';
 import { buildCues } from './subtitles.mjs';
 
@@ -57,6 +57,9 @@ const CHECK_IDS = [
   'handoff-continuity',
   'item-uniqueness',
   'doorway-pass',
+  'contact',
+  'process',
+  'camera-occlusion',
 ];
 
 const right = (r) => r.x + r.w;
@@ -117,6 +120,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     }
   };
 
+  const metrics = [];
   let sceneStart = 0;
   let prevEndPoses = {};
   sbNormalized.scenes.forEach((scene, sceneIdx) => {
@@ -338,7 +342,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
       // deliberate framing choice; close-up/face/thought shots frame
       // the primary on purpose, so secondaries are exempt there.
       const shot = scene.camera?.shot ?? null;
-      if (!['close-up', 'face', 'thought'].includes(shot)) {
+      if (!['close-up', 'face', 'thought', 'prop-closeup'].includes(shot)) {
         for (const ch of layout.chars) {
           if (ch.id === primaryId) continue;
           const frame = { x: 0, y: 0, w: W, h: H };
@@ -672,6 +676,223 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         }
       }
     }
+
+    // ---- Round 4 A: contact precision at the real frame grid ----
+    for (const {ch, h} of items) {
+      if (!h.contact) continue;
+      const subject = `${ch.id}:${h.identity}:contact`;
+      const grip = h.grip ?? 'handR';
+      const palmAt = (frac) => {
+        const J = jointsAt(prep, ch, frac).J;
+        return grip === 'both'
+          ? { x: (J.handL.x + J.handR.x) / 2, y: (J.handL.y + J.handR.y) / 2 }
+          : grip === 'handL' ? J.handL : J.handR;
+      };
+      const flip = h.flip ?? (ch.facing < 0);
+      const holdScale = (h.scale ?? 0.52) * ch.scale;
+      // wrong declared offset: contact derives centre from grip point;
+      // a gripOffset that disagrees is a staging error, not a style.
+      if (h.gripOffset) {
+        const g = gripLocal(h.id, h.gripPoint ?? null);
+        const derived = { dx: -(flip ? -1 : 1) * g.x * holdScale / ch.scale,
+                          dy: -g.y * holdScale / ch.scale };
+        const errOff = Math.hypot((h.gripOffset.dx ?? 6) - derived.dx,
+                                  (h.gripOffset.dy ?? -4) - derived.dy);
+        if (errOff > 15)
+          fail('contact', sceneIdx, h.at ?? 0, subject + ':offset', errOff,
+            `scene ${sceneIdx} contact hold "${h.identity}" gripOffset (${h.gripOffset.dx},${h.gripOffset.dy}) disagrees with grip-point-derived offset (${fmt(derived.dx)},${fmt(derived.dy)}) by ${fmt(errOff)}px — remove gripOffset or fix it`);
+      }
+      // per-frame error curve summary
+      let maxContactErr = 0, maxHeldErr = 0;
+      const take = h.pickup ?? h.retrieve;
+      const takeAt = h.pickup ? h.pickup.at : h.retrieve ? (h.retrieve.at ?? h.at ?? 0) : null;
+      const takeDur = h.pickup ? (h.pickup.dur ?? DEFAULT_PICKUP_DUR)
+        : h.retrieve ? (h.retrieve.dur ?? DEFAULT_RETRIEVE_DUR) : 0;
+      const releaseStart = h.release && h.until != null
+        ? h.until - (h.releaseDur ?? DEFAULT_RELEASE_DUR) : null;
+      if (take && releaseStart !== null && releaseStart < takeAt + takeDur)
+        fail('contact', sceneIdx, releaseStart, subject + ':early-release', 900,
+          `scene ${sceneIdx} contact hold "${h.identity}" starts releasing at ${releaseStart.toFixed(3)} before pickup lift finishes at ${(takeAt + takeDur).toFixed(3)} — early release`);
+      for (let k = nextFrame(h.at ?? 0); ; k++) {
+        const frac = localFrac(k);
+        if (frac >= 1 || frac > (h.until ?? 1)) break;
+        const hp = heldPropsAt(prep, ch, frac).find(v => v.identity === h.identity);
+        if (!hp || hp.phase === 'stored' || hp.phase === 'resting') continue;
+        const palm = palmAt(frac);
+        let gp = gripPointAt(h.id, hp.x, hp.y, hp.scale, flip, h.gripPoint ?? null);
+        // pour tilt rotates the prop about its centre; grip point too
+        if (scene.process?.type === 'pour' &&
+            hp.identity === (scene.process.sourceItem ?? scene.process.source)) {
+          const ang = processStateAt(prep, frac).tiltNow * (flip ? -1 : 1);
+          // drawn centre pivots on grip: grip lands exactly on palm
+          const gx = gp.x - hp.x, gy = gp.y - hp.y;
+          const cx = hp.x + gx - (gx * Math.cos(ang) - gy * Math.sin(ang));
+          const cy = hp.y + gy - (gx * Math.sin(ang) + gy * Math.cos(ang));
+          gp = { x: cx + gx * Math.cos(ang) - gy * Math.sin(ang),
+                 y: cy + gx * Math.sin(ang) + gy * Math.cos(ang) };
+        }
+        const err = Math.hypot(palm.x - gp.x, palm.y - gp.y);
+        if (hp.phase === 'held') maxHeldErr = Math.max(maxHeldErr, err);
+      }
+      // contact moments: palm must arrive at resting/release grip
+      const moments = [];
+      if (take) moments.push(['pickup-contact', takeAt,
+        gripPointAt(h.id, take.x, take.y, (take.scale ?? h.scale ?? 0.52) * ch.scale, flip, h.gripPoint ?? null)]);
+      if (h.release && h.until != null && !h.release.into)
+        moments.push(['set-down', h.until - 0.5 / (fps * dur),
+          gripPointAt(h.id, h.release.x, h.release.y,
+            (h.release.scale ?? h.scale ?? 0.52) * ch.scale, flip, h.gripPoint ?? null)]);
+      for (const [label, frac, target] of moments) {
+        if (frac < 0 || frac >= 1) continue;
+        const palm = palmAt(frac);
+        const err = Math.hypot(palm.x - target.x, palm.y - target.y);
+        maxContactErr = Math.max(maxContactErr, err);
+        if (err > 15)
+          fail('contact', sceneIdx, frac, subject + ':' + label, err,
+            `scene ${sceneIdx} contact ${label} "${h.identity}": palm (${fmt(palm.x)},${fmt(palm.y)}) is ${fmt(err)}px from grip point (${fmt(target.x)},${fmt(target.y)}) at frac ${frac.toFixed(3)} — out of reach or mis-staged; move the character/item, do not stretch the arm`);
+      }
+      if (maxHeldErr > 20)
+        fail('contact', sceneIdx, h.at ?? 0, subject + ':held', maxHeldErr,
+          `scene ${sceneIdx} contact hold "${h.identity}" grip-to-palm error reaches ${fmt(maxHeldErr)}px while held (>20px)`);
+      // bottom-to-surface at rest and after set-down
+      for (const [label, pt, sc] of [
+        ...(h.pickup ? [['resting', h.pickup, (h.pickup.scale ?? h.scale ?? 0.52) * ch.scale]] : []),
+        ...(h.release && !h.release.into ? [['released', h.release, (h.release.scale ?? h.scale ?? 0.52) * ch.scale]] : []),
+      ]) {
+        if (!pt.surface) continue;
+        const surf = (scene.props ?? []).find(pp => pp.id === pt.surface ||
+          (pp.instance ?? pp.item ?? pp.id) === pt.surface);
+        if (!surf) {
+          fail('contact', sceneIdx, h.at ?? 0, subject + ':surface', 800,
+            `scene ${sceneIdx} contact "${h.identity}" ${label} surface "${pt.surface}" is not staged`);
+          continue;
+        }
+        const top = surfaceTopY(surf, propPosAt(surf, 0.5));
+        if (top === null) continue;
+        const gap = propBottomAt(h.id, pt.y, sc, h.gripPoint ?? null) - top;
+        if (Math.abs(gap) > 5)
+          fail('contact', sceneIdx, h.at ?? 0, subject + ':surface-' + label, Math.abs(gap),
+            `scene ${sceneIdx} contact "${h.identity}" ${label} bottom is ${fmt(Math.abs(gap))}px ${gap < 0 ? 'above (floating)' : 'below (through)'} the ${pt.surface} top (y=${fmt(top)}) — bottom-to-surface must be <=5px`);
+      }
+      metrics.push({ scene: sceneIdx, kind: 'contact', identity: h.identity,
+        maxContactErrPx: Math.round(maxContactErr * 10) / 10,
+        maxHeldErrPx: Math.round(maxHeldErr * 10) / 10 });
+    }
+
+    // ---- Round 4 B: process result must be earned ----
+    if (scene.process) {
+      const pr = scene.process;
+      const endState = processStateAt(prep, Math.min(0.999, pr.at + pr.dur + 0.02));
+      if (pr.type === 'pour') {
+        const geo = pourGeometry(prep, pr.at + pr.dur / 2);
+        if (!geo || geo.missing)
+          fail('process', sceneIdx, pr.at, 'pour:refs', 900,
+            `scene ${sceneIdx} pour source "${pr.sourceItem ?? pr.source}" or receiver "${pr.receiver}" not found staged/held`);
+        else {
+          metrics.push({ scene: sceneIdx, kind: 'pour', aligned: geo.aligned,
+            endLevel: Math.round(endState.level * 1000) / 1000,
+            landingX: Math.round(geo.landingX), receiverX: Math.round(geo.receiverPos.x) });
+          if (pr.endLevel !== undefined && Math.abs(endState.level - pr.endLevel) > 0.08)
+            fail('process', sceneIdx, pr.at + pr.dur, 'pour:endLevel', Math.abs(endState.level - pr.endLevel) * 1000,
+              `scene ${sceneIdx} pour declares endLevel ${pr.endLevel} but earned level is ${endState.level.toFixed(2)} (tilt ${pr.tilt ?? 0.7}, sourceLevel ${pr.sourceLevel ?? 1}, aligned ${geo.aligned}) — empty/no-tilt/misaligned pours cannot create a result`);
+          // monotonic level + flow only while tilted
+          let prevLevel = -1;
+          for (let f = pr.at; f <= Math.min(1, pr.at + pr.dur + 0.05); f += 0.02) {
+            const st = processStateAt(prep, f);
+            if (st.level < prevLevel - 0.001)
+              fail('process', sceneIdx, f, 'pour:monotonic', 800,
+                `scene ${sceneIdx} pour receiver level decreases at frac ${f.toFixed(2)}`);
+            prevLevel = Math.max(prevLevel, st.level);
+          }
+        }
+      } else if (pr.type === 'linkage') {
+        const mid = processStateAt(prep, pr.at + pr.dur * 0.55);
+        const after = processStateAt(prep, Math.min(0.999, pr.at + pr.dur + 0.03));
+        metrics.push({ scene: sceneIdx, kind: 'linkage',
+          clampMax: Math.round(mid.clamp * 1000) / 1000,
+          clampEnd: Math.round(after.clamp * 1000) / 1000,
+          spinSpeedMid: Math.round(mid.spinSpeed * 100) / 100 });
+        if (mid.clamp < 0.85)
+          fail('process', sceneIdx, pr.at, 'linkage:clamp', 850,
+            `scene ${sceneIdx} linkage clamp only reaches ${mid.clamp.toFixed(2)} — pads/jaws must visibly close`);
+        if (after.clamp > 0.15)
+          fail('process', sceneIdx, pr.at + pr.dur, 'linkage:release', 850,
+            `scene ${sceneIdx} linkage clamp still ${after.clamp.toFixed(2)} after release — parts must separate`);
+        if (mid.spinSpeed > 4.2)
+          fail('process', sceneIdx, pr.at, 'linkage:decelerate', 800,
+            `scene ${sceneIdx} linkage spin speed ${mid.spinSpeed.toFixed(1)} rad/s mid-press — clamping must decelerate the wheel`);
+      }
+    }
+
+    // ---- Round 4 C: camera occlusion of the key prop ----
+    if (['prop-closeup','two-medium'].includes(scene.camera?.shot) || scene.pass) {
+      const camRect = (cx, cy, hx, hy, cam) => ({
+        x: 540 + (cx - hx - cam.x) * cam.zoom, y: 960 + (cy - hy - cam.y) * cam.zoom,
+        w: hx * 2 * cam.zoom, h: hy * 2 * cam.zoom });
+      let longestFull = 0, runStart = null, worst = null;
+      for (let k = nextFrame(0); ; k++) {
+        const frac = localFrac(k);
+        if (frac >= 1) break;
+        const cam = cameraAt(prep, frac);
+        for (const ch of prep.chars) {
+          for (const hp of heldPropsAt(prep, ch, frac)) {
+            if (['stored','resting','released'].includes(hp.phase)) continue;
+            const ext = PROP_EXTENTS[hp.h.id] ?? { hx: 100, hy: 100 };
+            const rect = camRect(hp.x, hp.y, ext.hx * hp.scale, ext.hy * hp.scale, cam);
+            // Only foreground occludes: held props draw after their
+            // holder and after behind-layer props (door included).
+            // Occluders = caption (screen top), front props
+            // (behind:false), and characters drawn later (larger
+            // scale = nearer lane) whose face/body can cover it.
+            const occluders = [];
+            for (const c2 of prep.chars) {
+              if (c2 === ch || c2.scale <= ch.scale) continue;
+              const J = jointsAt(prep, c2, frac).J;
+              occluders.push(['face:' + c2.id, camRect(J.head.x, J.head.y, 72 * c2.scale, 72 * c2.scale, cam)]);
+              occluders.push(['body:' + c2.id, camRect(J.hip.x, (J.neck.y + J.hip.y) / 2, 60 * c2.scale, 110 * c2.scale, cam)]);
+            }
+            for (const p of scene.props ?? [])
+              if (p.behind === false) {
+                const pos = propPosAt(p, frac);
+                const ext2 = PROP_EXTENTS[p.id] ?? { hx: 100, hy: 100 };
+                occluders.push(['front-prop:' + p.id,
+                  camRect(pos.x, pos.y, ext2.hx * p.scale, ext2.hy * p.scale, cam)]);
+              }
+            occluders.push(['caption', { x: 120, y: 1480, w: 770, h: 190 }]);
+            let covered = 0; const names = [];
+            for (const [name, o] of occluders) {
+              const a = intersectArea(rect, o);
+              if (a > 0) { covered += a; names.push(name); }
+            }
+            const ratio = Math.min(1, covered / Math.max(1, rect.w * rect.h));
+            const isContactFrame = hp.phase === 'picking-up' || hp.phase === 'transferring' ||
+              hp.phase === 'releasing';
+            if (ratio > 0.85) {
+              if (runStart === null) runStart = frac;
+              longestFull = Math.max(longestFull, (frac - runStart) * dur);
+              if (!worst || ratio > worst.ratio) worst = { frac, ratio, names, identity: hp.identity };
+              if (isContactFrame)
+                fail('camera-occlusion', sceneIdx, frac, `occlusion:${hp.identity}`, ratio * 1000,
+                  `scene ${sceneIdx} key prop "${hp.identity}" is ${fmt(ratio * 100)}% occluded (${names.join(', ')}) at ${hp.phase} frac ${frac.toFixed(3)} — contact/handoff frame must show the prop`);
+            } else runStart = null;
+          }
+        }
+      }
+      metrics.push({ scene: sceneIdx, kind: 'camera-occlusion',
+        shot: scene.camera?.shot ?? 'pass',
+        longestFullOcclusionSec: Math.round(longestFull * 100) / 100,
+        worst: worst ? { frac: Math.round(worst.frac * 1000) / 1000,
+          ratio: Math.round(worst.ratio * 100) / 100, occluders: worst.names } : null });
+      if (longestFull > 0.3)
+        fail('camera-occlusion', sceneIdx, worst?.frac ?? 0, 'occlusion:duration', longestFull * 1000,
+          `scene ${sceneIdx} key prop fully occluded for ${longestFull.toFixed(2)}s (>0.3s)`);
+      // background must not carry a second same-type prop
+      for (const p of scene.props ?? [])
+        for (const {h} of items)
+          if (p.id === h.id && (p.instance ?? p.item ?? p.id) !== h.identity)
+            fail('camera-occlusion', sceneIdx, 0, `duplicate-type:${p.id}`, 700,
+              `scene ${sceneIdx} background stages a second "${p.id}" beside held "${h.identity}" — same-type duplicate confuses identity`);
+    }
   });
 
   const checks = CHECK_IDS.map((id) => {
@@ -685,5 +906,5 @@ export function qaStoryboard(sbNormalized, opts = {}) {
   const summary = pass
     ? `PASS: ${sbNormalized.scenes.length} scenes, base+key-action sampled frames, all ${checks.length} composition checks clean (fixes ${applyFixes ? 'on' : 'off'}).`
     : `FAIL: ${failCount} failure(s) across ${checks.filter((c) => !c.pass).length} check(s) in ${sbNormalized.scenes.length} scenes (fixes ${applyFixes ? 'on' : 'off'}).`;
-  return { pass, checks, summary };
+  return { pass, checks, summary, metrics };
 }

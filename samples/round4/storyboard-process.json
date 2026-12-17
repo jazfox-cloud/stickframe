@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "title": "Visible Results",
+  "_handWritten": "ALL fields hand-authored (round4 B). Pour and linkage processes; qualitative levels only.",
+  "characters": {
+    "ana": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    },
+    "ben": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue"
+      }
+    }
+  },
+  "items": {
+    "can1": {
+      "prop": "watering-can",
+      "scale": 0.62,
+      "flip": false
+    },
+    "cup1": {
+      "prop": "cup",
+      "scale": 0.75,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Can tilts, stream follows spout, soil darkens gradually.",
+      "narration": "Tilt the can and watch the soil turn dark.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 560,
+          "y": 1080,
+          "zoom": 1.05
+        },
+        "to": {
+          "x": 560,
+          "y": 1080,
+          "zoom": 1.05
+        }
+      },
+      "process": {
+        "type": "pour",
+        "at": 0.2,
+        "dur": 0.55,
+        "tilt": 0.7,
+        "sourceItem": "can1",
+        "receiver": "pot1",
+        "sourceLevel": 1,
+        "startLevel": 0.05
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 713,
+          "y": 1360,
+          "scale": 1.3
+        },
+        {
+          "id": "plant",
+          "instance": "pot1",
+          "x": 713,
+          "y": 1173,
+          "scale": 0.9
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 420,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "explain",
+              "at": 0.15
+            },
+            {
+              "action": "idle",
+              "at": 0.85
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.7
+            }
+          ],
+          "holds": [
+            {
+              "item": "can1",
+              "at": 0,
+              "grip": "handR",
+              "contact": true
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.9,
+              "y": 0.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Next scene keeps the wet-soil end state (level authored = earned endLevel).",
+      "narration": "The soil stays dark after the watering stops.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 560,
+          "y": 1080,
+          "zoom": 1.05
+        },
+        "to": {
+          "x": 560,
+          "y": 1080,
+          "zoom": 1.05
+        }
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 713,
+          "y": 1360,
+          "scale": 1.3
+        },
+        {
+          "id": "plant",
+          "instance": "pot1",
+          "x": 713,
+          "y": 1173,
+          "scale": 0.9,
+          "level": 0.82
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 420,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Cup to cup: receiver liquid level rises only while tilted and aligned.",
+      "narration": "Pour slowly and the other cup fills up.",
+      "background": "kitchen",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.05
+        },
+        "to": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.05
+        }
+      },
+      "process": {
+        "type": "pour",
+        "at": 0.2,
+        "dur": 0.55,
+        "tilt": 0.85,
+        "sourceItem": "cup1",
+        "receiver": "cup2",
+        "sourceLevel": 0.9,
+        "startLevel": 0.1
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 660,
+          "y": 1360,
+          "scale": 1.3
+        },
+        {
+          "id": "cup",
+          "instance": "cup2",
+          "x": 660,
+          "y": 1200,
+          "scale": 0.75
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 420,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "explain",
+              "at": 0.15
+            },
+            {
+              "action": "idle",
+              "at": 0.85
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.7
+            }
+          ],
+          "holds": [
+            {
+              "item": "cup1",
+              "at": 0,
+              "grip": "handR",
+              "contact": true
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.9,
+              "y": 0.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Brake: pads close on rim, wheel decelerates, release separates.",
+      "narration": "Squeeze the brake and the wheel slows down.",
+      "background": "plain",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        }
+      },
+      "process": {
+        "type": "linkage",
+        "at": 0.15,
+        "dur": 0.7,
+        "prop": "wheel1"
+      },
+      "props": [
+        {
+          "id": "brake-wheel",
+          "instance": "wheel1",
+          "x": 600,
+          "y": 1150,
+          "scale": 1.35
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "explain",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.8
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Vise reuse: moving jaw clamps workpiece, then opens.",
+      "narration": "The vise jaw closes, holds, then lets go.",
+      "background": "plain",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        }
+      },
+      "process": {
+        "type": "linkage",
+        "at": 0.15,
+        "dur": 0.7,
+        "prop": "vise1"
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 600,
+          "y": 1400,
+          "scale": 1.3
+        },
+        {
+          "id": "vise",
+          "instance": "vise1",
+          "x": 600,
+          "y": 1195,
+          "scale": 1.25
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "explain",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.8
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
