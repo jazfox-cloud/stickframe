@@ -1,0 +1,505 @@
+{
+  "version": 1,
+  "title": "Away, Back Out, Hand It Over",
+  "_handWritten": "ALL fields hand-authored (round3 B). Key into tote then coins into box; each container closes, reopens next scene, same instance retrieved and handed to the other person. No statistics.",
+  "characters": {
+    "ana": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    },
+    "ben": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue"
+      }
+    }
+  },
+  "items": {
+    "key1": {
+      "prop": "key",
+      "scale": 0.62,
+      "flip": false
+    },
+    "coins1": {
+      "prop": "coins",
+      "scale": 0.66,
+      "flip": false
+    },
+    "tote": {
+      "prop": "tote-bag",
+      "scale": 1.15,
+      "flip": false
+    },
+    "crate": {
+      "prop": "box",
+      "scale": 1.25,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Key stored into tote (release.into), tote open->closed after.",
+      "narration": "Put the key in the tote and close it.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "props": [
+        {
+          "item": "tote",
+          "x": 760,
+          "y": 1390,
+          "state": "open",
+          "stateTo": "closed",
+          "stateAt": 0.78,
+          "stateDur": 0.16
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 480,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "carry",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.45
+            },
+            {
+              "action": "celebrate",
+              "at": 0.88
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0,
+              "until": 0.7,
+              "grip": "handR",
+              "release": {
+                "x": 760,
+                "y": 1354,
+                "into": "tote"
+              },
+              "releaseDur": 0.24
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 730,
+              "y": 1330,
+              "at": 0.4,
+              "until": 0.78
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Tote closed->open, retrieve same key1, transfer to Ben; only Ben holds it after.",
+      "narration": "Open the tote, take the key out, and hand it over.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "props": [
+        {
+          "item": "tote",
+          "x": 760,
+          "y": 1390,
+          "state": "closed",
+          "stateTo": "open",
+          "stateAt": 0.08,
+          "stateDur": 0.14
+        }
+      ],
+      "characters": [
+        {
+          "id": "ana",
+          "x": 480,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "give",
+              "at": 0.58
+            },
+            {
+              "action": "idle",
+              "at": 0.86
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.7
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0.34,
+              "until": 0.8,
+              "grip": "handR",
+              "retrieve": {
+                "from": "tote",
+                "x": 760,
+                "y": 1354,
+                "at": 0.34,
+                "dur": 0.2
+              },
+              "transfer": {
+                "to": "ben",
+                "at": 0.62,
+                "dur": 0.18
+              }
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 730,
+              "y": 1344,
+              "at": 0.18,
+              "until": 0.56
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.4
+            },
+            {
+              "at": 0.6,
+              "x": 1,
+              "y": 0.1
+            }
+          ]
+        },
+        {
+          "id": "ben",
+          "x": 810,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "receive",
+              "at": 0.55
+            },
+            {
+              "action": "idle",
+              "at": 0.88
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.8
+            }
+          ],
+          "holds": [
+            {
+              "item": "key1",
+              "at": 0.8,
+              "grip": "handL",
+              "fromTransfer": true
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": 0.2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Coins stored into box, box open->closed after.",
+      "narration": "Now the coins go into the crate, lid shut.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "props": [
+        {
+          "item": "crate",
+          "x": 760,
+          "y": 1380,
+          "state": "open",
+          "stateTo": "closed",
+          "stateAt": 0.78,
+          "stateDur": 0.16
+        }
+      ],
+      "characters": [
+        {
+          "id": "ben",
+          "x": 480,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "carry",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.45
+            },
+            {
+              "action": "celebrate",
+              "at": 0.88
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "coins1",
+              "at": 0,
+              "until": 0.7,
+              "grip": "handR",
+              "release": {
+                "x": 760,
+                "y": 1362,
+                "into": "crate"
+              },
+              "releaseDur": 0.24
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 730,
+              "y": 1320,
+              "at": 0.4,
+              "until": 0.78
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Crate closed->open, retrieve same coins1, transfer to Ana.",
+      "narration": "Open the crate, lift the coins out, and pass them on.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 540,
+          "y": 1080,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 555,
+          "y": 1080,
+          "zoom": 1.04
+        }
+      },
+      "props": [
+        {
+          "item": "crate",
+          "x": 760,
+          "y": 1380,
+          "state": "closed",
+          "stateTo": "open",
+          "stateAt": 0.08,
+          "stateDur": 0.14
+        }
+      ],
+      "characters": [
+        {
+          "id": "ben",
+          "x": 480,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "give",
+              "at": 0.58
+            },
+            {
+              "action": "idle",
+              "at": 0.86
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.7
+            }
+          ],
+          "holds": [
+            {
+              "item": "coins1",
+              "at": 0.34,
+              "until": 0.8,
+              "grip": "handR",
+              "retrieve": {
+                "from": "crate",
+                "x": 760,
+                "y": 1362,
+                "at": 0.34,
+                "dur": 0.2
+              },
+              "transfer": {
+                "to": "ana",
+                "at": 0.62,
+                "dur": 0.18
+              }
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 730,
+              "y": 1352,
+              "at": 0.18,
+              "until": 0.56
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 1,
+              "y": 0.4
+            },
+            {
+              "at": 0.6,
+              "x": 1,
+              "y": 0.1
+            }
+          ]
+        },
+        {
+          "id": "ana",
+          "x": 810,
+          "facing": -1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "receive",
+              "at": 0.55
+            },
+            {
+              "action": "idle",
+              "at": 0.88
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.8
+            }
+          ],
+          "holds": [
+            {
+              "item": "coins1",
+              "at": 0.8,
+              "grip": "handL",
+              "fromTransfer": true
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": -1,
+              "y": 0.2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

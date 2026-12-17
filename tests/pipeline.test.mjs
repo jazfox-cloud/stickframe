@@ -819,4 +819,153 @@ await ok('transfer preserves orientation, grip offset and inherited state in eit
   assert.ok(Math.hypot(before.x-after.x,before.y-after.y)<1);
 });
 
+// ---------------------------------------------------------- round 3
+const round3 = name => JSON.parse(readFileSync(
+  path.join(ROOT, 'samples/round3/storyboard-' + name + '.json'), 'utf8'));
+
+await ok('round3 A: same-scene pickup frame-checked at 24 and 30 fps (key + mug)', async () => {
+  const { prepareScene, heldPropsAt } = await import('../src/renderer.mjs');
+  const sb = round3('pickup');
+  validateStoryboard(sb, CATALOGS);
+  const norm = normalizeStoryboard(sb);
+  for (const fps of [24, 30]) {
+    const qa = qaStoryboard(norm, { applyFixes: true, fps });
+    assert.equal(qa.pass, true, `fps ${fps}: ` + qa.checks.flatMap(c => c.failures.map(f => f.detail)).join('; '));
+    assert.equal(qa.checks.length, 15);
+  }
+  // contact -> settle: exactly one visible instance, continuous
+  // position, resting before contact, released at the new landing.
+  for (const [sceneIdx, item] of [[0, 'key1'], [1, 'mug1']]) {
+    const prep = prepareScene(norm.scenes[sceneIdx], 4.4, {});
+    for (const fps of [24, 30]) {
+      let prev = null;
+      for (let k = 0; k <= Math.floor(4.4 * fps); k++) {
+        const frac = k / (4.4 * fps);
+        const visible = prep.chars.flatMap(c => heldPropsAt(prep, c, frac))
+          .filter(hp => hp.identity === item && hp.phase !== 'stored');
+        assert.equal(visible.length, 1, `${item} fps${fps} frac${frac.toFixed(3)} count`);
+        const cur = visible[0];
+        if (frac < 0.34) {
+          assert.equal(cur.phase, 'resting');
+          assert.deepEqual([cur.x, cur.y], [630, 1190]);
+        }
+        if (prev) assert.ok(Math.hypot(cur.x - prev.x, cur.y - prev.y) <= 140,
+          `${item} teleport at frac ${frac}`);
+        prev = cur;
+      }
+      assert.equal(prev.phase, 'released');
+      assert.deepEqual([prev.x, prev.y], [820, 1190], 'new landing effective after release');
+    }
+  }
+});
+
+await ok('round3 A negatives: early vanish, ghost, teleport, occupied hand rejected', () => {
+  const sb = round3('pickup');
+  const early = structuredClone(sb);
+  early.scenes[0].characters[0].holds[0].pickup.at = 0; // no resting beat
+  assert.throws(() => validateStoryboard(early, CATALOGS), /rest visible before/);
+  const ghost = structuredClone(sb);
+  ghost.scenes[0].props.push({ item: 'key1', x: 630, y: 1190 });
+  assert.throws(() => validateStoryboard(ghost, CATALOGS), /one object, one copy/);
+  const noIdentity = structuredClone(sb);
+  delete noIdentity.scenes[0].characters[0].holds[0].item;
+  noIdentity.scenes[0].characters[0].holds[0].id = 'key';
+  assert.throws(() => validateStoryboard(noIdentity, CATALOGS), /explicit item or instance/);
+  const occupied = structuredClone(sb);
+  occupied.scenes[0].characters[0].holds.push(
+    { id: 'phone', instance: 'phone1', grip: 'handR', at: 0.4, state: 'lit' });
+  assert.throws(() => validateStoryboard(occupied, CATALOGS), /double-booked/);
+  // hand free while item rests: same hand used before contact is legal
+  const freeBefore = structuredClone(sb);
+  freeBefore.scenes[0].characters[0].holds.push(
+    { id: 'phone', instance: 'phone1', grip: 'handR', at: 0, until: 0.34, state: 'lit' });
+  validateStoryboard(freeBefore, CATALOGS);
+  // teleport: pickup point far from any reach, near-instant lift
+  const teleport = structuredClone(sb);
+  teleport.scenes[0].characters[0].holds[0].pickup = { x: 180, y: 700, at: 0.34, dur: 0.02 };
+  const qaT = qaStoryboard(normalizeStoryboard(teleport), { applyFixes: true, fps: 30 });
+  assert.equal(qaT.checks.find(c => c.id === 'handoff-continuity').pass, false);
+  // re-hold after set-down without pickup = ghost; with pickup = legal
+  const rehold = structuredClone(sb);
+  rehold.scenes[0].characters[0].holds.push({ item: 'key1', at: 0.92, grip: 'handR' });
+  assert.throws(() => validateStoryboard(rehold, CATALOGS), /ghost copy/);
+});
+
+await ok('round3 B: store -> close -> open -> retrieve -> give, two items/containers', async () => {
+  const { prepareScene, heldPropsAt } = await import('../src/renderer.mjs');
+  const sb = round3('store-retrieve-give');
+  validateStoryboard(sb, CATALOGS);
+  const norm = normalizeStoryboard(sb);
+  for (const fps of [24, 30])
+    assert.equal(qaStoryboard(norm, { applyFixes: true, fps }).pass, true, `fps ${fps}`);
+  // cross-scene: stored hidden before retrieve, emerges, only receiver holds after
+  const prep = prepareScene(norm.scenes[1], 4.4, {});
+  const at = (frac) => prep.chars.flatMap(c => heldPropsAt(prep, c, frac)
+    .map(hp => ({ who: c.id, ...hp }))).filter(hp => hp.identity === 'key1');
+  assert.deepEqual(at(0.2).map(hp => hp.phase), ['stored'], 'fully stored = hidden');
+  assert.equal(at(0.44).length, 1);
+  assert.equal(at(0.44)[0].phase, 'retrieving');
+  assert.deepEqual(at(0.95).map(hp => hp.who), ['ben'], 'only receiver holds after transfer');
+});
+
+await ok('round3 B negatives: empty/closed/wrong/duplicate retrieve, receiver anomaly', () => {
+  const sb = round3('store-retrieve-give');
+  const empty = structuredClone(sb);
+  empty.scenes = [empty.scenes[1]]; // retrieve without ever storing
+  assert.throws(() => validateStoryboard(empty, CATALOGS), /not stored there/);
+  const closed = structuredClone(sb);
+  closed.scenes[1].props[0].stateTo = null; closed.scenes[1].props[0].stateAt = null;
+  assert.throws(() => validateStoryboard(closed, CATALOGS), /open it first/);
+  const wrong = structuredClone(sb);
+  wrong.scenes[1].characters[0].holds[0].retrieve.from = 'crate';
+  wrong.scenes[1].props.push({ item: 'crate', x: 300, y: 1380, state: 'open' });
+  assert.throws(() => validateStoryboard(wrong, CATALOGS), /wrong container/);
+  const dup = structuredClone(sb);
+  dup.scenes.push(structuredClone(sb.scenes[1])); // retrieve same key again
+  assert.throws(() => validateStoryboard(dup, CATALOGS), /not stored there|already retrieved/);
+  const plainHold = structuredClone(sb);
+  delete plainHold.scenes[1].characters[0].holds[0].retrieve;
+  assert.throws(() => validateStoryboard(plainHold, CATALOGS), /take it out with retrieve/);
+  const noReceiver = structuredClone(sb);
+  noReceiver.scenes[1].characters[1].holds = [];
+  assert.throws(() => validateStoryboard(noReceiver, CATALOGS), /no hold for it/);
+  const wrongReceiverItem = structuredClone(sb);
+  wrongReceiverItem.scenes[1].characters[1].holds[0] =
+    { id: 'coffee', instance: 'key1', at: 0.8, grip: 'handL', fromTransfer: true };
+  assert.throws(() => validateStoryboard(wrongReceiverItem, CATALOGS), /transfer/);
+});
+
+await ok('round3 C: yield + doorway pass both directions, listen-then-respond', async () => {
+  const { prepareScene, jointsAt } = await import('../src/renderer.mjs');
+  const { charXAt } = await import('../src/layout.mjs');
+  const sb = round3('yield-pass');
+  validateStoryboard(sb, CATALOGS);
+  const norm = normalizeStoryboard(sb);
+  assert.equal(qaStoryboard(norm, { applyFixes: true }).pass, true);
+  // passer actually crosses threshold; final order readable both ways
+  const [r, l] = norm.scenes;
+  assert.ok(charXAt(r.characters[1], 0) < 640 && charXAt(r.characters[1], 0.99) > 760);
+  assert.ok(charXAt(l.characters[1], 0) > 440 && charXAt(l.characters[1], 0.99) < 320);
+  // listen pose is alive (nod/breath), not frozen
+  const prep = prepareScene(norm.scenes[2], 4.4, {});
+  const ana = prep.chars[0];
+  const heads = [0.1, 0.2, 0.3, 0.4].map(f => jointsAt(prep, ana, f).J.head);
+  const spread = Math.max(...heads.map(h => h.y)) - Math.min(...heads.map(h => h.y));
+  assert.ok(spread > 2, `listen head movement spread ${spread.toFixed(1)}px`);
+  // negatives: no crossing, door opens late, same lane, unreadable order
+  const noCross = structuredClone(sb);
+  noCross.scenes[0].characters[1].xTo = 560;
+  assert.throws(() => validateStoryboard(noCross, CATALOGS), /actually cross/);
+  const lateDoor = structuredClone(sb);
+  lateDoor.scenes[0].props[0].stateAt = 0.8;
+  assert.throws(() => validateStoryboard(lateDoor, CATALOGS), /door/);
+  const sameLane = structuredClone(sb);
+  sameLane.scenes[0].characters[0].scale = 0.95;
+  sameLane.scenes[0].characters[0].y = 0;
+  assert.throws(() => validateStoryboard(sameLane, CATALOGS), /depth lane/);
+  const wrongDir = structuredClone(sb);
+  wrongDir.scenes[0].pass.direction = 'left';
+  assert.throws(() => validateStoryboard(wrongDir, CATALOGS), /not leftward|actually cross/);
+});
+
 console.log(`\n${passed} tests passed`);
