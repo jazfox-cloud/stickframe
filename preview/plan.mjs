@@ -419,6 +419,11 @@ function illustrate(s,ch,t,mem){
   const send=t.match(/^(?:the |a |an )?([a-z]+) (?:sends?|gives?|passes?|transfers?|supplies?) (?:the )?([a-z]+) to (?:your |the |a |an )?([a-z]+)[.!]?$/);
   const transfer=draw||send;
   const matches=changes.filter(([re])=>re.test(t));
+  const liquid=/\b(water|liquid|tide|fluid) (level|surface)\b/.test(t);
+  const follows=t.match(/\bfollows? (?:the )?(water|liquid|surface|tide|fluid) (up|down)\b/);
+  if(!matches.length&&liquid&&/\bdrop(?:s|ped|ping)?\b/.test(t))matches.push([null,'fall','Falling']);
+  if(!matches.length&&follows)matches.push([null,follows[2]==='up'?'rise':'fall','Together']);
+  const floating=/\bfloats? (?:in|on) (?:the |a |an )?(?:water|surface|liquid|glass|tank|bowl|pool|river|lake|sea)\b/.test(t);
   const graphic={x:540,y:532,scale:1.22,qualitative:true};
   // Retain a single shape through compression and recovery. Require
   // explicit material/action context, not just an adjective like "soft".
@@ -428,7 +433,10 @@ function illustrate(s,ch,t,mem){
   const continuing=mem.shape&&matches.length===1&&['closer','extend','apart'].includes(matches[0][1])&&
     /\b(it|sides|ends|edges|shape|rubber|sponge|ball|balloon|dough|clay|cushion|pillow)\b/.test(t);
   const ends=flow?.slice(1)||(draw?[draw[3],draw[1]]:send?[send[1],send[3]]:null);
-  if(squeeze||recovery||continuing){
+  if(floating&&!matches.length){
+    s.diagram={...graphic,type:'change',change:'float-up',levelPose:'low'};
+    label(s,'Floating');
+  }else if(squeeze||recovery||continuing){
     const relaxing=recovery||continuing&&matches[0][1]==='apart';
     const change=relaxing?(mem.shape==='rest'?'rest':'release'):mem.shape==='compressed'?'compressed':'compress';
     s.diagram={...graphic,type:'change',change};
@@ -439,11 +447,13 @@ function illustrate(s,ch,t,mem){
   }else if(matches.length===1&&!/\b(no longer|longer (?:time|to)|takes? longer|falls? asleep|fall in love|lower case|separate (?:the|a|your))\b/.test(t)){
     const [,change,title]=matches[0];
     const vertical=change==='rise'||change==='fall';
-    const coupled=vertical&&/\bwith (?:the )?(?:water|liquid|surface|tide)\b/.test(t);
-    const surface=vertical&&/\b(water|liquid|tide|fluid) (?:level|surface)\b/.test(t);
-    const movement=coupled?(change==='rise'?'float-up':'float-down'):
+    const coupled=vertical&&(follows||/\bwith (?:the )?(?:water|liquid|surface|tide)\b/.test(t));
+    const surface=vertical&&liquid;
+    const movement=coupled||surface&&mem.level?(change==='rise'?'float-up':'float-down'):
       surface?(change==='rise'?'fill':'drain'):change;
     s.diagram={...graphic,type:'change',change:movement};
+    // A second sentence about the same motion holds the end position.
+    if(mem.level===movement)s.diagram.levelPose=change==='rise'?'high':'low';
     label(s,coupled?'Together':surface?'Level':title);
   }else return false;
   // A plain insert keeps the diagram legible even over busy backgrounds.
@@ -550,7 +560,7 @@ function store(s,ch,mem,id,kind){
 // established, hand-held item. A new task or two-handed action ends the insert.
 function continueHold(s,ch,t,mem,gesture,id){
   const cargo=mem.cargo;
-  if(!cargo||cargo.placed||!['key','coins','phone'].includes(cargo.id))return false;
+  if(!cargo||cargo.placed||!['key','coins','phone','coffee'].includes(cargo.id)||!mem.items[cargo.id])return false;
   if(['handshake','clap','dance'].includes(gesture))return false;
   const named=smallItem(t);
   if(named?named!==cargo.id:explicitProp(t))return false;
@@ -614,6 +624,8 @@ export function planScript(lines){
   const characters={host:{look:{hair:'spiky',shirt:'blue'}}};
   const scenes=lines.map((narration,i)=>{
     const t=narration.toLowerCase();
+    const lastLevel=mem.level;
+    mem.level=null;
     if(pair.test(t)){
       mem.duo=true;
       characters.guest={look:{hair:'bun',shirt:'green'}};
@@ -622,8 +634,14 @@ export function planScript(lines){
     const kind=destination(t);
     const giving=mem.duo&&passVerb.test(t)&&!stop.test(t)&&!put.test(t)&&
       !/\b(shake hands|pass(?:es|ed)? (?:by|through|the time))\b/.test(t);
-    const small=smallItem(t)??(anaphor.test(t)?mem.cargo?.id??mem.item:null);
-    const physical=['key','coins','phone'].includes(small)&&!!(kind||giving);
+    const cup=/\b(mug|coffee|cup|tea|cocoa)\b/.test(t);
+    const small=smallItem(t)??(cup?'coffee':anaphor.test(t)?mem.cargo?.id??mem.item:null);
+    // An offer alone doesn't establish receipt. Require a positive reply.
+    const reply=lines[i+1]?.toLowerCase()||'';
+    const accepted=mem.duo&&cup&&/\boffers?\b/.test(t)&&!stop.test(t)&&
+      /\b(accept\w*|takes?|thank\w*)\b/.test(reply)&&!stop.test(reply)&&
+      !/\b(no|decline\w*|refuse\w*|reject\w*|not)\b/.test(reply);
+    const physical=small==='coffee'?(!kind&&(giving||accepted)):['key','coins','phone'].includes(small)&&!!(kind||giving);
     const id=physical?small:resolve(t,mem);
     const previous=mem.cargo?.id===id?mem.cargo:null;
     const owner=partner.test(t)?'guest':/^(?:you|i|we|one)\b/.test(t)?'host':previous?.owner||'host';
@@ -651,7 +669,7 @@ export function planScript(lines){
       return s;
     }
     if(putting)store(s,ch,mem,id,kind);
-    else if(physical&&giving)exchange(s,ch,mem,id,owner);
+    else if(physical)exchange(s,ch,mem,id,owner);
     else if(id==='phone'&&mem.items.phone&&/\b(off|dark|turn it on|switch it on)\b/.test(t)&&!put.test(t)){
       const state=mem.states.phone;
       const next=stop.test(t)?state:/\b(off|dark)\b/.test(t)?'off':'lit';
@@ -683,7 +701,7 @@ export function planScript(lines){
     }else if(id==='book')pages(s,ch,t,mem);
     else if(id==='phone')screen(s,ch,t,mem);
     else if(id)resting=object(s,ch,t,id,gesture,mem);
-    else if(!illustrate(s,ch,t,mem)){
+    else if(!illustrate(s,ch,t,{...mem,level:lastLevel})){
       const human=/\b(we|you|i|they|he|she|person|man|woman|child|girl|boy|someone|worker|runner|student)\b/.test(t);
       const direct=/^(walk|run|wave|dance|stop|clap|bow|smile|pause|point)\b/.test(t);
       const act=!stop.test(t)&&(human||direct)?gesture:null;
@@ -751,13 +769,23 @@ export function planScript(lines){
       if(table)s.props.push({...table});
     }
     const carrying=ch.holds?.find(h=>portable.includes(h.id)||h.id==='coins'||h.id==='phone'&&h.item);
-    if(physical&&giving&&!putting){mem.item=id;mem.shape=null;return s;}
+    if(physical&&!putting){mem.item=id;mem.shape=null;return s;}
     if(putting){
       mem.cargo=null;
       mem.binActive=true;mem.item=null;mem.shape=null;
       return s;
     }
     if(carrying&&(!carrying.until||carrying.release)){
+      if(carrying.id==='coffee'&&previous&&mem.items.coffee){
+        carrying.item='coffee';
+        carrying.scale=mem.items.coffee.scale;
+        carrying.grip=previous.grip;
+        if(carrying.release){
+          const table=s.props.find(p=>p.id==='side-table');
+          if(table)carrying.release=tableTarget(table,'coffee',carrying.scale);
+          for(const r of ch.reach??[])r.limb=carrying.grip;
+        }
+      }
       if(['key','coins'].includes(carrying.id)&&!carrying.release){
         mem.items[carrying.id]??={prop:carrying.id,scale:carrying.scale,flip:false};
         carrying.item=carrying.id;
@@ -771,6 +799,7 @@ export function planScript(lines){
     // the audience to track a specific mug across hand and table.
     if(room==='kitchen'&&(id==='coffee'||s.props.some(p=>p.id==='coffee')))s.background='plain';
     const deformation=s.diagram?.change;
+    if(deformation?.startsWith('float-'))mem.level=s.diagram.levelPose==='low'?'float-down':deformation;
     mem.shape=['compress','compressed'].includes(deformation)?'compressed':
       ['release','rest'].includes(deformation)?'rest':null;
     mem.item=id;

@@ -1332,13 +1332,14 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
       };
       if(['fill','drain','float-up','float-down'].includes(mode)){
         const up=mode==='fill'||mode==='float-up';
-        const y=lerp(74,-60,up?f:1-f);
+        const level=el.levelPose==='low'?0:el.levelPose==='high'?1:up?f:1-f;
+        const y=lerp(74,-60,level);
         ctx.fillStyle=theme.fillProps?P.blue:theme.inkSoft;
         ctx.fillRect(-199,y,398,129-y);
         PA([[-200,-130],[-200,130],[200,130],[200,-130]],41);
         L(-198,y,198,y,42);
         if(mode.startsWith('float-'))B(-72,y-50,144,54,14,P.orange,43);
-        arrow(254,0,0,up?-1:1);
+        if(!el.levelPose)arrow(254,0,0,up?-1:1);
       }else if(['compress','compressed','release','rest'].includes(mode)){
         const squeeze=mode==='compress'?f:mode==='release'?1-f:mode==='compressed'?1:0;
         const x=112-46*squeeze,y=94+42*squeeze;

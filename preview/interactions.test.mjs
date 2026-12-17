@@ -133,3 +133,21 @@ test('a return to a wide shot does not push the held coins offscreen',()=>{
   assert.equal(holder(shots[4],'coins').id,'guest');
   assert.equal(shots[4].characters[1].facing,-1);
 });
+test('a floating object follows the surface without replaying the same rise',()=>{
+  const shots=plan('A toy floats in a tank.','The liquid level rises slowly.',
+    'It moves up with the liquid.','The liquid level drops suddenly.','It follows the liquid down.');
+  assert.deepEqual(shots.map(s=>s.diagram?.change),['float-up','float-up','float-up','float-down','float-down']);
+  assert.deepEqual(shots.map(s=>s.diagram?.levelPose),['low',undefined,'high',undefined,'low']);
+  const [x,y]=plan('The water level does not drop.','A bird floats in the sky.');
+  assert.ok(!x.diagram&&!y.diagram);
+});
+test('an accepted cup keeps one owner across dialogue, carrying and release',()=>{
+  const [a,b,c,d]=plan('Your friend offers you a mug.','You thank her for the drink.',
+    'You carry the mug carefully.','You put it on the table.');
+  assert.equal(a.characters[1].holds[0].transfer.to,'host');
+  for(const shot of [b,c,d])assert.equal(holder(shot,'coffee').id,'host');
+  const h=holder(d,'coffee').holds[0];
+  assert.equal(h.release.x,d.props.find(p=>p.id==='side-table').x);
+  const [decline]=plan('A friend offers you tea.','You politely decline the offer.');
+  assert.ok(!decline.characters.some(c=>c.holds?.some(h=>h.transfer)));
+});
