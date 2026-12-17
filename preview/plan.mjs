@@ -129,8 +129,11 @@ function pages(s,ch,t,mem){
       ch.reach=[{limb:'handR',x:point.x,y:point.y,at:.53,until:.9}];
       sound(s,'click',.52);
     }else{
-      ch.actions=[{at:0,action:recall?'think':'idle'}];
-      track(mem,stage(s,'open-book',point.x,point.y,1.05,{state:'closed'}),'volume',recall?'recall':'closed');
+      const remembering=recall||mem.states.volume==='recall'&&!shut;
+      seated(s,ch,'sit-alert');
+      ch.gaze=[{at:0,x:.65,y:.7},{at:.27,x:.45,y:remembering?-.8:.2}];
+      if(remembering)feel(ch,'thinking',.25);
+      track(mem,stage(s,'open-book',point.x,point.y,1.05,{state:'closed'}),'volume',remembering?'recall':'closed');
     }
     label(s,recall&&wasClosed?'Recall':'Book closed');
     return;
@@ -267,7 +270,7 @@ function screen(s,ch,t,mem){
   label(s,message?'Message':'Phone');
 }
 
-function conversation(s,ch,t,mem,gesture){
+function conversation(s,ch,t,mem,gesture,{keepHands=false}={}){
   const guest=actor('guest',mem.right,-1,'idle',/\b(quiet|sad|worried|wrong)\b/.test(t)?'worried':'neutral');
   ch.x=mem.left;
   s.characters.push(guest);
@@ -335,7 +338,7 @@ function conversation(s,ch,t,mem,gesture){
     }else then(recipient,'bow',.72);
   }else if(action==='wave')then(listener,'wave',.45);
   else if(!gesture&&!device.test(t))review(s,'Check the interaction between the two people.');
-  if(device.test(t)&&!stop.test(t)){
+  if(!keepHands&&device.test(t)&&!stop.test(t)){
     speaking.actions=[{at:0,action:'phone'}];
     hold(speaking,'phone','handR',.75,{state:'lit',stateTo:'message',stateAt:.34});
     sound(s,'ding',.34);feel(listener,'happy',.62);
@@ -453,7 +456,11 @@ function illustrate(s,ch,t,mem){
   return true;
 }
 
-const passVerb=/\b(give[sn]?|gave|pass(?:es|ed)?|hand(?:s|ed)?|return(?:s|ed)?)\b/;
+const passVerb=/\b(give[sn]?|gave|pass(?:es|ed)?|return(?:s|ed)?)\b|\bhand(?:s|ed)?\s+(?:it|them|me|us|you|her|him|a|an|the|my|your|his|our|their|over|back|keys?|coins?)\b/;
+const reaction=/\b(paus\w*|wait\w*|think\w*|remember\w*|recall\w*|nod\w*|smil\w*|listen\w*|thank\w*|repl\w*|answer\w*|explain\w*|say\w*|talk\w*|meet\w*|greet\w*|wave\w*|look\w*|stand\w*|watch\w*)\b/;
+const explicitProp=t=>device.test(t)||money.test(t)||book.test(t)||computer.test(t)||
+  itemRules.some(([re,id])=>portable.includes(id)&&re.test(t));
+
 const smallItem=t=>/\bkeys?\b/.test(t)?'key':/\bcoins?\b/.test(t)?'coins':
   /\b(phone|smartphone|mobile)\b/.test(t)?'phone':null;
 function destination(t){
@@ -462,6 +469,8 @@ function destination(t){
   if(kind)return /bag|tote/.test(kind[1])?'tote-bag':'box';
 }
 function resolve(t,mem){
+  if(mem.closed&&!mem.duo&&mem.item==='book'&&!smallItem(t)&&!device.test(t)&&!computer.test(t)&&
+    (/\b(open|check|read|review|shut|close)\w*\b/.test(t)&&anaphor.test(t)||reaction.test(t)&&!explicitProp(t)))return 'book';
   if(mem.closed&&/\b(recall\w*|remember\w*|reopen\w*)\b/.test(t)&&!device.test(t)&&!computer.test(t))return 'book';
   if(mem.states.computer==='closed'&&/\b(lid|it|reopen\w*)\b/.test(t)&&!device.test(t)&&!book.test(t))return 'laptop';
 
@@ -500,9 +509,16 @@ function exchange(s,ch,mem,id,owner){
   take.reach=[{limb:'handL',x:540-take.facing*10,y:1115,at:.40,until:.76}];
   s.camera={from:{x:540,y:1070,zoom:1.10},to:{x:540,y:1090,zoom:1.27}};
   const scale=mem.items[id]?.scale??.72;
-  const extra={item:id,...(id==='phone'?{state:mem.phone||'lit'}:{})};
+  const extra={item:id};
+  if(id==='phone'){
+    extra.state=mem.states.phone??(mem.phone==='away'?'off':mem.phone||'lit');
+    mem.phone=mem.states.phone=extra.state;
+    mem.phoneHeld=true;
+  }
   mem.items[id]??={prop:id,scale,flip:false};
-  hold(give,id,'handR',scale,{...extra,until:.72,transfer:{to:take.id,at:.46,dur:.26}});
+  const grip=mem.cargo?.id===id&&mem.cargo.owner===owner?mem.cargo.grip:'handR';
+  give.reach[0].limb=grip==='both'?'handR':grip;
+  hold(give,id,grip,scale,{...extra,until:.72,transfer:{to:take.id,at:.46,dur:.26}});
   hold(take,id,'handL',scale,{...extra,at:.72,fromTransfer:true});
   mem.left=ch.x;mem.right=guest.x;
   mem.cargo={id,owner:take.id,x:take.x,grip:'handL'};
@@ -520,12 +536,77 @@ function store(s,ch,mem,id,kind){
   const grip=mem.cargo?.id===id&&mem.cargo.grip|| (id==='coins'?'both':'handR');
   const h=hold(ch,id,grip,scale,{item:id,until:.74,releaseDur:.29,
     release:{into:name,x,y:box?1350:1342,surface:kind}});
-  if(id==='phone'){h.state=mem.phone||'lit';mem.phoneHeld=false;}
+  if(id==='phone'){
+    h.state=mem.states.phone??(mem.phone==='away'?'off':mem.phone||'lit');
+    mem.phone=mem.states.phone=h.state;
+    mem.phoneHeld=false;
+  }
   ch.reach=(grip==='both'?['handL','handR']:[grip]).map(limb=>({limb,x:x-36,y:1300,at:.32,until:.81}));
   then(ch,'idle',.57);sound(s,'click',.74);
   label(s,box?'Into the box':'Into the bag');
   mem.bin=bin;
 }
+// A reaction changes the speaker, not ownership. Only carry forward an
+// established, hand-held item. A new task or two-handed action ends the insert.
+function continueHold(s,ch,t,mem,gesture,id){
+  const cargo=mem.cargo;
+  if(!cargo||cargo.placed||!['key','coins','phone'].includes(cargo.id))return false;
+  if(['handshake','clap','dance'].includes(gesture))return false;
+  const named=smallItem(t);
+  if(named?named!==cargo.id:explicitProp(t))return false;
+  const refused=stop.test(t)&&passVerb.test(t);
+  if(!refused&&(!reaction.test(t)||motion.test(t)||put.test(t)||/\b(switch|turn|off|buzz\w*|flash\w*|read|check|unlock\w*)\b/.test(t)))return false;
+  if(id&&id!==cargo.id&&portable.includes(id))return false;
+  ch.actions=[{action:'idle',at:0}];
+  if(mem.duo){
+    conversation(s,ch,t,mem,gesture,{keepHands:true});
+    // Leave space on both sides for the occupied hand during a gesture.
+    s.props=s.props.filter(p=>p.id!=='door');
+    ch.x=355;s.characters[1].x=725;
+    // A close-up already places both people together. A second approach
+    // must not turn them away from one another at the cut.
+    if(gesture==='walk'&&/\bmeet\w*\b/.test(t)){
+      for(const person of s.characters){
+        delete person.xTo;
+        person.actions=[{action:'idle',at:0}];
+        person.facing=person.id==='host'?1:-1;
+      }
+    }
+    mem.left=ch.xTo??ch.x;mem.right=s.characters[1].xTo??s.characters[1].x;
+    s.camera={from:{x:540,y:1060,zoom:1.08},to:{x:540,y:1080,zoom:1.13}};
+  }else{
+    ch.x=cargo.x;
+    ch.actions=[{action:refused?'idle':gesture||'idle',at:0}];
+  }
+  const person=s.characters.find(c=>c.id===cargo.owner);
+  const h=hold(person,cargo.id,cargo.grip,mem.items[cargo.id].scale,{item:cargo.id});
+  if(cargo.id==='phone')h.state=mem.states.phone;
+  if(refused)review(s,'The current holder keeps the object. Check the negative instruction.');
+  mem.item=cargo.id;
+  return true;
+}
+
+function continueContainer(s,ch,t,mem,owner){
+  const b=mem.bin;
+  if(!b||smallItem(t)||book.test(t)||computer.test(t)||device.test(t)||money.test(t))return false;
+  const named=(b.id==='box'?/\b(box|crate|carton)\b/:/\b(bag|tote)\b/).test(t);
+  const focus=mem.binActive;
+  const close=/\b(clos\w*|shut\w*)\b/.test(t),open=/\b(reopen\w*|open\w*)\b/.test(t);
+  if(!named&&!(focus&&(reaction.test(t)||anaphor.test(t)&&(open||close))))return false;
+  if((!named&&explicitProp(t))||motion.test(t)||put.test(t))return false;
+  const state=mem.states[b.item];
+  const next=stop.test(t)?state:close?'closed':open?'full':state;
+  ch.x=mem.duo?245:410;
+  if(mem.duo)s.characters.push(actor('guest',835,-1,'idle','neutral'));
+  const actorInShot=s.characters.find(c=>c.id===owner)??ch;
+  ch.actions=[{at:0,action:'idle'}];
+  actorInShot.actions=[{at:0,action:next!==state?'point':reaction.test(t)?'think':'idle'}];
+  track(mem,stage(s,b.id,b.x,b.y,b.scale),b.item,next,.39);
+  if(next!==state)sound(s,'click',.56);
+  mem.item=null;
+  return true;
+}
+
 export function planScript(lines){
   const corpus=lines.join(' ').toLowerCase();
   const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
@@ -539,7 +620,8 @@ export function planScript(lines){
     }
     if(/\b(doorway|door|entrance|exit)\b/.test(t))mem.door=true;
     const kind=destination(t);
-    const giving=mem.duo&&passVerb.test(t)&&!stop.test(t)&&!put.test(t)&&!/\b(shake hands|passes? by|passes? through|passes? the time)\b/.test(t);
+    const giving=mem.duo&&passVerb.test(t)&&!stop.test(t)&&!put.test(t)&&
+      !/\b(shake hands|pass(?:es|ed)? (?:by|through|the time))\b/.test(t);
     const small=smallItem(t)??(anaphor.test(t)?mem.cargo?.id??mem.item:null);
     const physical=['key','coins','phone'].includes(small)&&!!(kind||giving);
     const id=physical?small:resolve(t,mem);
@@ -558,18 +640,32 @@ export function planScript(lines){
     const handles=portable.includes(id)&&(motion.test(t)||put.test(t)||previous&&!speaking)||
       id==='phone'&&(put.test(t)||motion.test(t)||/\b(check\w*|off|read\w*)\b/.test(t));
     const putting=physical&&kind;
-    const closeBin=mem.bin&&!mem.duo&&!smallItem(t)&&!book.test(t)&&!computer.test(t)&&/\b(clos\w*|shut\w*)\b/.test(t)&&!stop.test(t)&&
-      (mem.bin.id==='box'?/\b(box|crate|carton|it)\b/:/\b(bag|tote|it)\b/).test(t);
+    if(!physical&&continueContainer(s,ch,t,mem,owner)){
+      mem.shape=null;
+      mem.binActive=true;
+      return s;
+    }
+    mem.binActive=false;
+    if(!physical&&continueHold(s,ch,t,mem,gesture,id)){
+      mem.shape=null;
+      return s;
+    }
     if(putting)store(s,ch,mem,id,kind);
     else if(physical&&giving)exchange(s,ch,mem,id,owner);
-    else if(closeBin){
-      const b=mem.bin;
-      ch.x=410;ch.actions=[{at:0,action:'point'}];
-      track(mem,stage(s,b.id,b.x,b.y,b.scale),b.item,'closed',.39);
-      mem.bin=null;
+    else if(id==='phone'&&mem.items.phone&&/\b(off|dark|turn it on|switch it on)\b/.test(t)&&!put.test(t)){
+      const state=mem.states.phone;
+      const next=stop.test(t)?state:/\b(off|dark)\b/.test(t)?'off':'lit';
+      ch.actions=[{action:'phone',at:0}];
+      const h=hold(ch,id,previous?.grip??'handR',mem.items.phone.scale,{state});
+      track(mem,h,'phone',next,.42);
+      if(next!==state)sound(s,'click',.42);
+      if(!previous&&mem.bin)review(s,'Check the pickup from storage before the screen change.');
+      mem.phone=next;
+      mem.phoneHeld=true;
+      label(s,next==='off'?'Screen off':'Phone');
     }else if(previous&&['phone','coins'].includes(id)&&!stop.test(t)&&/\b(hold\w*|keep\w*|carr\w*)\b/.test(t)&&!put.test(t)){
       ch.actions=[{at:0,action:'carry'}];
-      hold(ch,id,previous.grip,mem.items[id].scale,{item:id,...(id==='phone'?{state:mem.phone||'lit'}:{})});
+      hold(ch,id,previous.grip,mem.items[id].scale,{item:id,...(id==='phone'?{state:mem.states.phone}:{})});
     }else if(id==='coins'&&motion.test(t)&&!stop.test(t)){
       ch.actions=[{at:0,action:'carry'}];
       hold(ch,id,'both',.75);
@@ -658,7 +754,7 @@ export function planScript(lines){
     if(physical&&giving&&!putting){mem.item=id;mem.shape=null;return s;}
     if(putting){
       mem.cargo=null;
-      mem.item=null;mem.shape=null;
+      mem.binActive=true;mem.item=null;mem.shape=null;
       return s;
     }
     if(carrying&&(!carrying.until||carrying.release)){

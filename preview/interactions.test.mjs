@@ -71,3 +71,65 @@ test('a listener yields without passing an item on a negated instruction',()=>{
   assert.equal(b.characters[0].actions[0].action,'yield');
   assert.ok(c.characters.every(ch=>!ch.holds?.some(h=>h.transfer)));
 });
+
+const holder=(shot,item)=>shot.characters.find(c=>c.holds?.some(h=>h.item===item));
+test('a speaker keeps the received key until storage, even across a listening shot',()=>{
+  const [,b,c,d,e]=plan('Two classmates meet in the hall.','You hand your classmate a key.',
+    'She explains what the key opens.','You listen and nod slowly.','She puts it in her bag.');
+  for(const shot of [c,d,e]){
+    const person=holder(shot,'key');
+    assert.equal(person?.id,'guest');
+    assert.equal(person.holds[0].grip,b.characters[1].holds[0].grip);
+    assert.ok(!shot.props.some(p=>p.id==='key'));
+  }
+  assert.equal(holder(e,'key').holds[0].release.into,e.props.find(p=>p.id==='tote-bag').item);
+});
+test('hand as a noun and a refused transfer never switch the owner',()=>{
+  const shots=plan('You pick up a key.','You greet a friend outside.',
+    'Do not give her the key.','Keep it in your hand.','Put it in the box.');
+  for(const shot of shots){
+    assert.equal(holder(shot,'key')?.id,'host');
+    assert.ok(!holder(shot,'key').holds[0].transfer);
+  }
+  assert.ok(holder(shots[4],'key').holds[0].release.into);
+});
+test('dialogue does not reset a phone before the partner gives it back',()=>{
+  const [,b,c,d,e]=plan('Two neighbors meet near school.','One hands the other a phone.',
+    'The other says thank you.','She gives it back to you.','You slip it into a bag.');
+  assert.equal(holder(c,'phone')?.id,'guest');
+  assert.equal(d.characters[1].holds[0].transfer.to,'host');
+  assert.equal(holder(e,'phone').id,'host');
+  assert.equal(holder(e,'phone').holds[0].state,b.characters[0].holds[0].state);
+});
+test('a pause after storage preserves the full container and its location through closure',()=>{
+  const [a,b,c,d,e]=plan('Place the coins inside a box.','Pause for a short moment.',
+    'Now close it with care.','The box stays on the floor.','Open the box once again.');
+  const box=a.props[0];
+  assert.deepEqual([a,b,c,d,e].map(s=>{
+    const p=s.props.find(p=>p.item===box.item);
+    assert.deepEqual([p.x,p.y],[box.x,box.y]);
+    return p.stateTo??p.state;
+  }),['full','full','closed','closed','full']);
+});
+test('a seated reader can pause during recall without losing the chair or book',()=>{
+  const shots=plan('Read the first chapter slowly.','Close the book for now.',
+    'Recall the most important idea.','Pause and think for a moment.','Open it again to check.');
+  const seats=shots.map(s=>s.props.find(p=>p.id==='chair'));
+  for(const seat of seats)assert.deepEqual(seat,seats[0]);
+  assert.equal(shots[3].props.find(p=>p.item==='volume').state,'recall');
+  assert.equal(holder(shots[4],'volume').holds[0].stateTo,'reading');
+});
+test('a phone turned off after receipt is still dark on return',()=>{
+  const [,b,c,d,e]=plan('Two classmates meet at school.','Your classmate hands you the phone.',
+    'You turn the phone off.','You hand it back to her.','She puts it inside her bag.');
+  assert.equal(holder(c,'phone').holds[0].stateTo,'off');
+  assert.equal(b.characters[1].holds[0].transfer.to,'host');
+  assert.equal(d.characters[0].holds[0].transfer.to,'guest');
+  assert.equal(holder(e,'phone').holds[0].state,'off');
+});
+test('a return to a wide shot does not push the held coins offscreen',()=>{
+  const a='Two friends meet at the entrance.',b='She listens to your explanation.';
+  const shots=plan(a,b,'I hand you the coins.',b,a);
+  assert.equal(holder(shots[4],'coins').id,'guest');
+  assert.equal(shots[4].characters[1].facing,-1);
+});
