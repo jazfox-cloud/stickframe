@@ -72,3 +72,35 @@ test('rotor phase and velocity agree at cuts with unequal speech durations',asyn
     prior=p;
   }
 });
+test('a look at a held object keeps its size and current owner',()=>{
+  const [a,b,c]=plan('I give the key to my neighbor.','My neighbor examines it closely.',
+    'My neighbor checks the key.');
+  for(const s of [b,c]){
+    assert.equal(holder(s,'key'),'guest');
+    assert.equal(s.props.filter(p=>p.id==='key').length,0);
+    assert.equal(s.characters.find(c=>c.id==='guest').holds[0].scale,
+      a.characters.find(c=>c.id==='guest').holds[0].scale);
+  }
+});
+test('swapping roles exchanges the speaker and listener on the same beat',()=>{
+  const [,s,t,u]=plan('Two students meet at school.','They swap their roles now.',
+    'They switch roles once again.','They never switch roles here.');
+  const turns=s=>s.characters.map(c=>c.actions.map(a=>a.action));
+  assert.deepEqual(turns(s),[['explain','listen'],['listen','explain']]);
+  assert.deepEqual(turns(t),turns(s).reverse());
+  assert.equal(s.characters[0].actions[1].at,s.characters[1].actions[1].at);
+  assert.deepEqual(turns(u),[['idle'],['idle']]);
+});
+test('trailing adverbs are not part of a flow destination',()=>{
+  for(const tail of ['again','once more','slowly']){
+    const [s]=plan('Water flows from the lake into the main canal '+tail+'.');
+    assert.deepEqual(s.diagram.items.map(o=>o.label.toLowerCase()),['lake','main canal']);
+  }
+});
+test('a named rotor can come to rest after an insert shot',()=>{
+  const [,b,c,d,e]=plan('The flywheel begins to spin.','An engineer watches the machine.',
+    'The flywheel slowly comes to rest.','The fan of jazz stops singing.','The wheel stops a cart.');
+  assert.ok(!b.diagram);
+  assert.equal(c.diagram?.spin,'stop');
+  assert.ok(!d.diagram?.spin&&!e.diagram?.spin);
+});

@@ -289,6 +289,15 @@ function conversation(s,ch,t,mem,gesture,{keepHands=false}={}){
     review(s,'Check the action the pair should avoid.');
     return;
   }
+  if(!keepHands&&/\b(switch\w*|swap\w*|exchange\w*|revers\w*) (?:their |our )?roles\b/.test(t)&&
+     !/\b(if|might|could|not|before)\b|\?/.test(t)){
+    const [first,next]=mem.speaker==='guest'?[guest,ch]:[ch,guest];
+    first.actions=[{at:0,action:'explain'},{at:.5,action:'listen'}];
+    next.actions=[{at:0,action:'listen'},{at:.5,action:'explain'}];
+    mem.speaker=next.id;
+    label(s,'Switch roles');
+    return;
+  }
   if(/\b(step\w* aside|yield\w*|make[sd]? way)\b/.test(t)){
     for(const c of both?[ch,guest]:[speaking]){
       c.actions=[{at:0,action:'yield'}];
@@ -332,8 +341,10 @@ function conversation(s,ch,t,mem,gesture,{keepHands=false}={}){
   listener.actions=[{at:0,action:listening?'explain':action==='explain'?'listen':'idle'}];
   if(listening||action==='explain'){
     const recipient=listening?speaking:listener;
+    mem.speaker=(listening?listener:speaking).id;
     feel(recipient,'happy',.62);
     if(listening&&/\b(ask\w*|answer\w*|repl\w*|respond\w*)\b/.test(t)){
+      mem.speaker=speaking.id;
       then(listener,'idle',.48);then(speaking,'explain',.52);
     }else then(recipient,'bow',.72);
   }else if(action==='wave')then(listener,'wave',.45);
@@ -414,7 +425,8 @@ const changes=[
 ];
 function illustrate(s,ch,t,mem){
   if(stop.test(t)||/\b(not|no|less|unlike|if|before|might|could|may|cannot|can't|isn't|doesn't|won't|than)\b|\?/.test(t))return false;
-  const flow=t.match(/\b(?:flow|travel|move|pass|transfer|spread|go|run|carry|send|push|pour)(?:s|es)?\b[^.,]*?\bfrom (?:the |a |an )?([a-z]+(?: [a-z]+)?) (?:to|into) (?:the |a |an )?([a-z]+(?: [a-z]+)?)[.!]?$/);
+  const route=t.replace(/ (?:again|once more|now|slowly|quickly)(?=[.!]?$)/,'');
+  const flow=route.match(/\b(?:flow|travel|move|pass|transfer|spread|go|run|carry|send|push|pour)(?:s|es)?\b[^.,]*?\bfrom (?:the |a |an )?([a-z]+(?: [a-z]+)?) (?:to|into) (?:the |a |an )?([a-z]+(?: [a-z]+)?)[.!]?$/);
   const draw=t.match(/^(?:the |a |an )?([a-z]+) (?:takes?|absorbs?|draws?|pulls?|receives?) (?:the )?([a-z]+) from (?:your |the |a |an )?([a-z]+)[.!]?$/);
   const send=t.match(/^(?:the |a |an )?([a-z]+) (?:sends?|gives?|passes?|transfers?|supplies?) (?:the )?([a-z]+) to (?:your |the |a |an )?([a-z]+)[.!]?$/);
   const transfer=draw||send;
@@ -566,11 +578,13 @@ function continueHold(s,ch,t,mem,gesture,id){
   const named=smallItem(t);
   if(named?named!==cargo.id:explicitProp(t))return false;
   const refused=stop.test(t)&&(passVerb.test(t)||/\b(receiv\w*|accept\w*|takes?|put|drop|set|place)\b/.test(t));
-  if(!refused&&(!reaction.test(t)||motion.test(t)||put.test(t)||/\b(switch|turn|off|buzz\w*|flash\w*|read|check|unlock\w*)\b/.test(t)))return false;
+  const inspect=cargo.id!=='phone'&&!stop.test(t)&&!put.test(t)&&!motion.test(t)&&
+    (named===cargo.id||/\b(it|them)\b/.test(t))&&/\b(check\w*|inspect\w*|examin\w*)\b/.test(t);
+  if(!refused&&!inspect&&(!reaction.test(t)||motion.test(t)||put.test(t)||/\b(switch|turn|off|buzz\w*|flash\w*|read|check|unlock\w*)\b/.test(t)))return false;
   if(id&&id!==cargo.id&&portable.includes(id))return false;
   ch.actions=[{action:'idle',at:0}];
   if(mem.duo){
-    conversation(s,ch,t,mem,gesture,{keepHands:true});
+    conversation(s,ch,t,mem,inspect?'idle':gesture,{keepHands:true});
     // Leave space on both sides for the occupied hand during a gesture.
     s.props=s.props.filter(p=>p.id!=='door');
     ch.x=355;s.characters[1].x=725;
@@ -592,6 +606,11 @@ function continueHold(s,ch,t,mem,gesture,id){
   const person=s.characters.find(c=>c.id===cargo.owner);
   const h=hold(person,cargo.id,cargo.grip,mem.items[cargo.id].scale,{item:cargo.id});
   if(cargo.id==='phone')h.state=mem.states.phone;
+  if(inspect){
+    person.actions=[{at:0,action:'phone'}];
+    person.gaze=[{at:0,x:.45*person.facing,y:.65}];
+    label(s,'Inspect');
+  }
   if(refused)review(s,'The current holder keeps the object. Check the negative instruction.');
   mem.item=cargo.id;
   return true;
@@ -730,7 +749,8 @@ function processShot(s,ch,t,last){
   const object=rotationObject.test(t);
   const spin=/\b(rotat\w*|spin(?:s|ning)?|turn(?:s|ing)?|revolv\w*)\b/.test(t);
   const moving=object||prev&&/\b(it|this|rotation|motion|speed|spinning|blades?|hub|rim)\b/.test(t);
-  if(moving&&(prev||spin)&&!/\b(turns? (?:off|on|into)|fan of|turns? (?:red|green|blue))\b/.test(t)){
+  const stopping=object&&/\b(?:comes? to (?:a (?:stop|halt)|rest)|stops?)[.!]?$/.test(t);
+  if(moving&&(prev||spin||stopping)&&!/\b(turns? (?:off|on|into)|fan of|turns? (?:red|green|blue))\b/.test(t)){
     const mode=/\b(remain\w*|stay\w*|is|sits?) (?:completely )?(?:still|motionless|stationary|stopped)\b/.test(t)?'still':
       /\b(stops?|stopping|halt|to rest)\b/.test(t)?'stop':
       /\b(slower|slows?|loses? speed|deceler\w*)\b/.test(t)?'slower':
