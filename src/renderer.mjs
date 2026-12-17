@@ -206,7 +206,7 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
         // hold for the same identity starts at until). One copy.
         const recv = prep.chars.find((c) => c.id === h.transfer.to);
         const recvHold = recv ? holdEntriesOf(recv)
-          .find((rh) => rh.identity === h.identity) : null;
+          .find((rh) => rh.identity === h.identity && rh.fromTransfer && rh.at === until) : null;
         if (recv) {
           const rj = jointsAt(prep, recv, frac).J;
           const rGrip = recvHold?.grip ??
@@ -214,10 +214,13 @@ export function heldPropsAt(prep, ch, frac, joints = null) {
           const rAnchor = rGrip === 'both'
             ? { x: (rj.handL.x + rj.handR.x) / 2, y: (rj.handL.y + rj.handR.y) / 2 }
             : rGrip === 'handL' ? rj.handL : rj.handR;
+          const offset = recvHold?.gripOffset ?? recv.holdGrip ?? {};
+          const rx = rAnchor.x + (offset.dx ?? 6) * recv.facing * recv.scale;
+          const ry = rAnchor.y + (offset.dy ?? -4) * recv.scale;
           const f = easeInOut(clamp((frac - h.transfer.at) /
             Math.max(0.01, h.transfer.dur ?? 0.18), 0, 1));
-          pos = { x: lerp(palm.x, rAnchor.x, f),
-            y: lerp(palm.y, rAnchor.y, f) - Math.sin(f * Math.PI) * 18 };
+          pos = { x: lerp(palm.x, rx, f),
+            y: lerp(palm.y, ry, f) - Math.sin(f * Math.PI) * 18 };
           scale = lerp(baseScale,
             (recvHold?.scale ?? h.scale ?? 0.52) * recv.scale, f);
           phase = 'transferring';
@@ -343,7 +346,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     for (const hp of heldPropsAt(prep, ch, frac)) {
       if (hp.phase !== 'released') continue;
       drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
-        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
+        { flip: hp.h.flip ?? (ch.facing < 0), t, frameSeed, seed: hashStr(hp.h.item ?? (hp.h.id + ch.id)),
           state: hp.state, stateFrom: hp.stateFrom, stateBlend: hp.stateBlend });
     }
   }
@@ -371,7 +374,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     // beats (book in lap + phone in hand). Geometry (palm anchor,
     // gripOffset, release blend) comes from heldPropsAt, shared
     // verbatim with QA.
-    const held = heldPropsAt(prep, ch, frac).filter((hp) => hp.phase !== 'released');
+    const held = heldPropsAt(prep, ch, frac).filter((hp) => hp.phase !== 'released' && hp.phase !== 'stored');
     for (const hp of held) {
       if (popScale(frac, hp.h.at ?? 0) > 0.4)
         grip = grip && grip !== hp.grip ? 'both' : hp.grip;
@@ -384,7 +387,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
 
     for (const hp of held) {
       drawProp(ctx, hp.h.id, theme, hp.x, hp.y, hp.scale,
-        { flip: ch.facing < 0, t, frameSeed, seed: hashStr(hp.h.id + ch.id),
+        { flip: hp.h.flip ?? (ch.facing < 0), t, frameSeed, seed: hashStr(hp.h.item ?? (hp.h.id + ch.id)),
           state: hp.state, stateFrom: hp.stateFrom, stateBlend: hp.stateBlend });
     }
   }

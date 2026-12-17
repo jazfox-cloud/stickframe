@@ -769,4 +769,54 @@ await ok('round2b P1: container storage (crate + tote, missing container caught)
     .checks.find((c) => c.id === 'handoff-continuity').pass, false);
 });
 
+const roundB = name => JSON.parse(readFileSync(path.join(ROOT, 'samples/round2b/storyboard-' + name + '.json')));
+await ok('storage renders exactly the empty hand and filled container after release', async () => {
+  const { createCanvas, Path2D } = await import('@napi-rs/canvas');
+  const { setPath2D } = await import('../src/library.mjs');
+  const { renderFrame, prepareScene } = await import('../src/renderer.mjs');
+  setPath2D(Path2D);
+  const board = normalizeStoryboard(roundB('store'));
+  const draw = (scene, frac) => {
+    const canvas = createCanvas(1080, 1920);
+    renderFrame(canvas.getContext('2d'), prepareScene(scene, 2, {}), board.characters, frac * 2, getTheme('color'), 51);
+    return createHash('sha256').update(canvas.data()).digest('hex');
+  };
+  for (const s of board.scenes) {
+    const noItem = structuredClone(s);
+    noItem.characters[0].holds = [];
+    assert.notEqual(draw(s, .54), draw(noItem, .54));
+    assert.equal(draw(s, .92), draw(noItem, .92));
+  }
+});
+await ok('storage needs a visible open container and a release at the mouth', () => {
+  for (const change of [{state:'closed', stateTo:null, stateAt:null, stateDur:null}, {appearAt:.89}, {id:'clock', item:null, instance:'crate', state:null, stateTo:null}]) {
+    const b=normalizeStoryboard(roundB('store'));
+    Object.assign(b.scenes[0].props[0],change);
+    assert.equal(qaStoryboard(b).checks.find(c=>c.id==='handoff-continuity').pass,false);
+  }
+});
+await ok('transfer requires matching type, time and sender even if identity is aliased', () => {
+  const b = roundB('duo'), [giver, receiver] = b.scenes[2].characters;
+  const take = receiver.holds[0];
+  receiver.holds = [{...take,item:undefined,id:'coffee',instance:'key1'}];
+  assert.throws(()=>validateStoryboard(b), /transfer/);
+  receiver.holds = [take];
+  delete giver.holds[0].transfer;
+  assert.throws(()=>validateStoryboard(b), /transfer/i);
+});
+await ok('transfer preserves orientation, grip offset and inherited state in either cast order', async () => {
+  const { prepareScene, heldPropsAt } = await import('../src/renderer.mjs');
+  const b = roundB('duo'), [giver,receiver] = b.scenes[2].characters;
+  b.items.key1.prop='phone';
+  Object.assign(giver.holds[0],{state:'lit',stateTo:'off',stateAt:.15});
+  receiver.holds[0].gripOffset={dx:46,dy:28};
+  b.scenes[2].characters.reverse();
+  validateStoryboard(b,CATALOGS);
+  const s=normalizeStoryboard(b).scenes[2], prep=prepareScene(s,2,{});
+  assert.equal(s.characters[0].holds[0].state,'off');
+  assert.equal(s.characters[0].holds[0].flip,false);
+  const before=heldPropsAt(prep,prep.chars[1],.719999)[0], after=heldPropsAt(prep,prep.chars[0],.72)[0];
+  assert.ok(Math.hypot(before.x-after.x,before.y-after.y)<1);
+});
+
 console.log(`\n${passed} tests passed`);

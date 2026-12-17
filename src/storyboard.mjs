@@ -414,6 +414,7 @@ export function validateStoryboard(sb, catalogs) {
           if (legacy) err(`${what} transfer is only supported on holds[] entries`);
           if (!isPlainObject(h.transfer)) err(`${what} transfer must be an object {to, at, dur?}`);
           else {
+            if (untilF === null) err(what + ' transfer requires until');
             if (!sceneCharIds.includes(h.transfer.to) || h.transfer.to === ch.id)
               err(`${what} transfer.to "${h.transfer.to}" must be another character in this scene`);
             const tAt = fracField(`${what} transfer.at`, h.transfer.at, true);
@@ -594,18 +595,25 @@ export function validateStoryboard(sb, catalogs) {
   scenes.forEach((sc, i) => {
     if (!isPlainObject(sc)) return;
     const chars = Array.isArray(sc.characters) ? sc.characters : [];
-    for (const giver of chars) for (const h of giver?.holds ?? []) {
-      if (!h?.transfer) continue;
-      const identity = h.instance ?? h.item ?? h.id;
-      const recv = chars.find((c) => c.id === h.transfer.to);
-      const take = (recv?.holds ?? []).find((rh) =>
-        (rh.instance ?? rh.item ?? rh.id) === identity &&
-        Math.abs((rh.at ?? 0) - (h.until ?? -1)) < 0.001);
+    const holds = c => Array.isArray(c?.holds) ? c.holds.filter(isPlainObject) : [];
+    const received = new Set();
+    const identityOf = h => h.instance ?? h.item ?? h.id;
+    const propOf = h => h.id ?? items[h.item]?.prop;
+    for (const giver of chars) for (const h of holds(giver)) {
+      if (!h.transfer) continue;
+      const identity = identityOf(h);
+      const recv = chars.find((c) => c?.id === h.transfer.to);
+      const take = holds(recv).find(rh => identityOf(rh) === identity &&
+        propOf(rh) === propOf(h) && rh.item === h.item && rh.at === h.until);
       if (!take)
         err(`scenes[${i}] character "${giver.id}" transfers "${identity}" to "${h.transfer.to}" at ${h.until}, but "${h.transfer.to}" has no hold for it starting then — add holds:[{${h.item ? `item:"${h.item}"` : `id:"${h.id}"`}, at:${h.until}, fromTransfer:true}]`);
       else if (take.fromTransfer !== true)
         err(`scenes[${i}] character "${h.transfer.to}" hold "${identity}" receives a transfer — mark fromTransfer:true so it does not pop in`);
+      else if (received.has(take)) err('Only one sender per transfer');
+      else received.add(take);
     }
+    for (const c of chars) for (const h of holds(c))
+      if (h.fromTransfer && !received.has(h)) err('fromTransfer needs a matching transfer');
   });
   // Cross-scene continuity per item: no state teleport, no landing
   // teleport, no two copies at once. Omitted state inherits.
@@ -642,11 +650,21 @@ export function validateStoryboard(sb, catalogs) {
 export function normalizeStoryboard(sb) {
   const resolveX = (x) => (typeof x === 'string' ? (X_KEYWORDS[x] ?? 540) : x ?? 540);
   const items = sb.items ?? {};
-  const itemState = {}; // last known end state per item, for inheritance
+  const itemState = Object.create(null); // last known end state per item, for inheritance
+  // Resolve inheritance by appearance time, independent of drawing order.
+  const states = new Map();
+  for (const scene of sb.scenes) {
+    const appearances = [...(scene.props ?? []), ...(scene.characters ?? []).flatMap(c => c.holds ?? [])];
+    appearances.sort((a,b) => (a.at ?? a.appearAt ?? 0) - (b.at ?? b.appearAt ?? 0));
+    for (const o of appearances) if (o.item) {
+      const state = o.state ?? itemState[o.item] ?? null;
+      states.set(o, state);
+      itemState[o.item] = o.release?.state ?? o.stateTo ?? state;
+    }
+  }
   const fillItem = (o) => {
     const it = o.item ? items[o.item] : null;
-    const state = o.state ?? (o.item ? itemState[o.item] ?? null : null);
-    if (o.item) itemState[o.item] = o.release?.state ?? o.stateTo ?? state ?? itemState[o.item] ?? null;
+    const state = states.get(o) ?? o.state ?? null;
     return {
       id: o.id ?? it?.prop ?? null,
       item: o.item ?? null,
@@ -713,7 +731,7 @@ export function normalizeStoryboard(sb) {
           return {
             id: f.id, item: f.item, instance: h.instance ?? null,
             at: h.at ?? 0, until: h.until ?? null,
-            grip: h.grip ?? null, scale: f.scale,
+            grip: h.grip ?? null, scale: f.scale, flip: h.item ? f.flip : h.flip ?? null,
             state: f.state, stateTo: h.stateTo ?? null,
             stateAt: h.stateAt ?? null, stateDur: h.stateDur ?? null,
             gripOffset: h.gripOffset ?? null,

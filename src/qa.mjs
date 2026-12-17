@@ -36,8 +36,8 @@
 //   label instead of shrinking it further.
 
 import { W, H } from './drawutil.mjs';
-import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt } from './layout.mjs';
-import { prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, DEFAULT_RELEASE_DUR } from './renderer.mjs';
+import { SAFE_RECT, computeLayout, PROP_EXTENTS, cameraAt, propPosAt } from './layout.mjs';
+import { propStateInfoAt, prepareScene, captionLayout, CAPTION_ZONE, heldPropsAt, holdEntriesOf, DEFAULT_RELEASE_DUR } from './renderer.mjs';
 import { buildCues } from './subtitles.mjs';
 
 const CHECK_IDS = [
@@ -368,6 +368,7 @@ export function qaStoryboard(sbNormalized, opts = {}) {
             (ch.xTo < 60 || ch.xTo > W - 60) && charLayout &&
             (charVis < 0.4 || charLayout.head.x > W * 0.92 || charLayout.head.x < W * 0.08);
           for (const hp of heldPropsAt(prep, ch, frac)) {
+            if (hp.phase === 'stored') continue;
             const ext = PROP_EXTENTS[hp.h.id] ?? { hx: 100, hy: 100 };
             const c = toScreen(hp.x, hp.y);
             const bbox = {
@@ -487,12 +488,17 @@ export function qaStoryboard(sbNormalized, opts = {}) {
           fail('handoff-continuity', sceneIdx, h.until, subject + ':container', 900,
             `scene ${sceneIdx} prop "${identity}" is stored into "${h.release.into}" but no scene prop with that identity exists — stage the container`);
         } else {
-          const ext = PROP_EXTENTS[container.id] ?? { hx: 100, hy: 100 };
+          const pos = propPosAt(container, h.until);
+          const layout = computeLayout(prep, h.until, {applyFixes, measure:opts.measure});
+          const fix = layout.props[scene.props.indexOf(container)];
           const cs = container.scale ?? 1;
-          const dx = Math.abs(h.release.x - container.x), dy = Math.abs(h.release.y - container.y);
-          if (dx > ext.hx * cs + 40 || dy > ext.hy * cs + 40)
+          const dx = Math.abs(h.release.x - pos.x - (fix?.dx ?? 0));
+          const dy = Math.abs(h.release.y - pos.y - (fix?.dy ?? 0) + (container.id === 'box' ? 14 : 36) * cs);
+          if (!['box','tote-bag'].includes(container.id) || container.appearAt >= h.until ||
+              !['open','full'].includes(propStateInfoAt(container,h.until).state) ||
+              dx > 72 * cs || dy > 32 * cs)
             fail('handoff-continuity', sceneIdx, h.until, subject + ':container', Math.max(dx, dy),
-              `scene ${sceneIdx} prop "${identity}" release point (${h.release.x},${h.release.y}) is not at container "${h.release.into}" (${container.x},${container.y}) — stored items must land in the container mouth`);
+              `scene ${sceneIdx} prop "${identity}" release point (${h.release.x},${h.release.y}) needs a visible open container "${h.release.into}" at its mouth (${container.x},${container.y}) — stored items must land in the container mouth`);
         }
       }
       const ratio = (h.release.scale ?? h.scale ?? .52) / (h.scale ?? .52);
