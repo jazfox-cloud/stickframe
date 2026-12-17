@@ -22,8 +22,11 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     gtag('consent','update',{...ads,analytics_storage:'granted'});
     if(loaded)return;
     loaded=true;
+    // The tag can start a page view before processing its per-stream config.
+    const settings={...page,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,cookie_domain:'none'};
+    gtag('set',settings);
     gtag('js',new Date());
-    gtag('config',id,{...page,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,cookie_domain:'none'});
+    gtag('config',id,settings);
     track('page_view');
     const tag=document.createElement('script');
     tag.async=true;tag.referrerPolicy='no-referrer';
@@ -35,7 +38,8 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     if(enabled)gtag('consent','update',{...ads,analytics_storage:'denied'});
     enabled=false;
     for(const name of ['_ga','_ga_'+id.slice(2)]){
-      document.cookie=name+'=; Max-Age=0; Path=/; Secure; SameSite=Lax';
+      for(const scope of ['', '; Domain=stickmankit.com'])
+        document.cookie=name+'=; Max-Age=0; Path=/; Secure; SameSite=Lax'+scope;
     }
   }
   function choose(state,save){

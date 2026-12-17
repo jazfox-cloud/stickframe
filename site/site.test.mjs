@@ -107,15 +107,15 @@ test('Pages build includes the real mobile icons and rejects regressions in isol
 
 import {runInNewContext} from 'node:vm';
 function consent(origin='https://stickmankit.com',pathname='/'){
-  const elements={},listeners={},tags=[],values={},window={};
+  const elements={},listeners={},tags=[],values={},window={},expired=[];
   window.self=window.top=window;
   window.addEventListener=(k,f)=>listeners[k]=f;
   const el=k=>elements[k]??={hidden:true,focus(){}};
-  const document={title:'Maker',querySelector:()=>({href:'https://stickmankit.com/'}),
+  const document={set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com/'}),
     getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
   const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
   runInNewContext(read('analytics.mjs'),{window,document,localStorage,location:{origin,pathname,search:'?script=do-not-export',hash:'#private'}});
-  return {el,tags,listeners,values,events:()=>window.dataLayer?.map(a=>Array.from(a))||[]};
+  return {el,tags,listeners,values,expired,events:()=>window.dataLayer?.map(a=>Array.from(a))||[]};
 }
 test('analytics never starts on previews, unknown paths or before opt-in',()=>{
   for(const c of [consent('https://stickmankit.pages.dev'),consent('http://localhost'),consent(undefined,'/private')]){
@@ -141,4 +141,21 @@ test('only safe paths and action names are counted, never script text or export 
   c.el('decline').onclick();c.listeners.animation_preview();
   assert.equal(events().length,2);
   assert.deepEqual(Object.values(c.values),['deny']);
+});
+
+test('suppress implicit views before tag startup and expire both GA cookie scopes',()=>{
+  const c=consent();
+  c.el('accept').onclick();
+  const commands=c.events(),settings=commands.find(e=>e[0]==='set');
+  assert.ok(settings && commands.indexOf(settings)<commands.findIndex(e=>e[0]==='js'));
+  assert.equal(settings[1].send_page_view,false);
+  assert.equal(settings[1].page_location,'https://stickmankit.com/');
+  assert.equal(settings[1].page_referrer,'');
+  c.el('decline').onclick();
+  assert.equal(c.expired.length,4);
+  for(const name of ['_ga','_ga_XSN4S4GN5M']){
+    const cookies=c.expired.filter(s=>s.startsWith(name+'=; Max-Age=0; Path=/'));
+    assert.equal(cookies.filter(s=>s.endsWith('Domain=stickmankit.com')).length,1);
+    assert.equal(cookies.filter(s=>!s.includes('Domain=')).length,1);
+  }
 });
