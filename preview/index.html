@@ -10,16 +10,17 @@
 <script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"}}</script>
 </head>
 <body>
-<header><img src="/mark.svg" width="36" height="36" alt="">StickFrame <small>Preview</small><button id="sample">Load example</button></header>
+<header><img src="/mark.svg" width="36" height="36" alt="">StickFrame <small>Free beta</small></header>
 <main>
 <section class="editor">
-<p class="eyebrow">Animation studio &nbsp; / &nbsp; 9:16</p>
+<p class="eyebrow">Vertical MP4 &nbsp; / &nbsp; No sign-up</p>
 <h1>Animate your script</h1>
+<p class="intro">Turn five lines into a stick figure video with captions and optional narration.</p>
 <form id="form">
 <label for="script">Five English lines</label>
-<textarea id="script" required maxlength="680" rows="7" placeholder="Paste your script here, one sentence per line."></textarea>
-<p class="hint">Rule-based draft. Review actions and props before exporting. Use 5–19 words per line, without numbers. The script stays in this tab.</p>
-<button type="button" id="fillScript">Try a sample script</button> <button type="button" id="focus">Reading demo</button>
+<textarea id="script" required maxlength="680" rows="6" placeholder="Paste your script here, one sentence per line."></textarea>
+<p class="hint">Use 5–19 words per line, without numbers. Your script stays in this tab. Check the rule-based scenes before exporting.</p>
+<div class="examples"><span>Try a script</span><button type="button" id="fillScript">Focus</button><button type="button" id="keys">Spare key</button><button type="button" id="seed">Seed</button></div>
 <div id="online" hidden><label for="topic">AI topic</label>
 <textarea id="topic" maxlength="180" rows="2"></textarea>
 <button id="ask" type="button">Generate from topic</button></div>
@@ -42,7 +43,9 @@
 <p id="exportStatus" role="status"></p><a id="save" hidden>Download again</a>
 <details><summary>Session timing</summary><p id="metrics"></p><small>This tab only. Download requests do not confirm a saved file.</small></details>
 </section>
-<section class="list"><h2>Scene list</h2><ol id="sceneList"></ol><p class="hint">Projects last for this page session. Save your MP4 before leaving.</p></section>
+<section class="list"><h2>Scene list</h2><ol id="sceneList"></ol><p class="hint">Projects last for this page session. Save your MP4 before leaving.</p>
+<p class="hint">Trying the beta? Tell the person who shared it whether you saved your video and which scenes needed changes. Leave out private text.</p>
+<details><summary>Hand-directed demos</summary><button id="focus">Reading</button> <button id="sample">Short film</button></details></section>
 </main>
 <dialog id="editDialog" aria-labelledby="editTitle">
 <h2 id="editTitle">Edit scene</h2>

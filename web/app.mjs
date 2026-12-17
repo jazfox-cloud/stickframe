@@ -758,7 +758,7 @@ async function run(fn){
   $('sceneList').inert=true;
   stopPlayback();
   clearDownload();
-  const controls=document.querySelectorAll('form button,form textarea,select,#sample,#ttsBtn,#exportBtn,#sfxToggle');
+  const controls=document.querySelectorAll('form button,form textarea,select,#sample,#focus,#ttsBtn,#exportBtn,#sfxToggle');
   controls.forEach(el=>el.disabled=true);
   try{await fn();}
   catch(e){$('message').textContent=e.message||'Please try again.';}
@@ -796,16 +796,29 @@ async function initStudio(){
     $('message').textContent=draftPending?'Apply this script with Animate five scenes before editing or exporting.':'';
   }
   $('script').oninput=draftChanged;
-  $('fillScript').onclick=()=>{
-    $('script').value=[
-      'A phone lights up beside your book.',
-      'You read one message and lose your place.',
-      'Your brain needs to find the thread again.',
-      'Leave your phone outside the room.',
-      'Now read a whole page without stopping.'
-    ].join('\n');
-    draftChanged();
+  const examples={
+    fillScript:
+      "A phone lights up beside your book.\nYou read one message and lose your place.\nYour brain needs to find the thread again.\nLeave your phone outside the room.\nNow read a whole page without stopping.",
+    keys:
+      "A friend meets you at the door.\nYou pick up the spare key.\nYou hand it to your friend.\nYour friend checks the key.\nYour friend puts it in a bag.",
+    seed:
+      "A seed rests in dark soil.\nA root starts growing down.\nA green shoot breaks through.\nTwo small leaves unfold in the sun.\nA flower opens above the leaves."
   };
+  let exampleBoard;
+  function loadExample(source,getBoard){
+    if(rawBoard && (draftPending||rawBoard!==exampleBoard) &&
+       !confirm('Replace your script and scene edits?'))return;
+    return run(async()=>{
+      const board=await getBoard();
+      await showBoard(board,source);
+      exampleBoard=rawBoard;
+      $('script').value=board.scenes.length===5?lines(board):'';
+      applied=$('script').value.trim();
+    });
+  }
+  for(const [id,script] of Object.entries(examples)){
+    $(id).onclick=()=>loadExample('Script',()=>fromScript(script));
+  }
   $('dismiss').onclick=()=>$('editDialog').close();
   $('applyEdit').onclick=()=>{
     const i=editingScene;
@@ -857,21 +870,13 @@ async function initStudio(){
       playhead=0;drawAt(0);
     });
   };
-  $('focus').onclick=()=>run(async()=>{
-    if($('script').value.trim()&&!confirm('Replace your current script with the reading demo?'))return;
-    const res=await fetch('/focus.json');
-    if(!res.ok)throw Error('Reading demo unavailable.');
-    const raw=await res.json();
-    $('script').value=lines(raw);
-    await showBoard(raw,'Hand-directed');
-  });
-  $('sample').onclick=()=>run(async()=>{
-    const res=await fetch('/example.json');
-    if(!res.ok)throw new Error('Example unavailable. Try reloading.');
-    await showBoard(await res.json(),'Example');
-    applied='';
-    if($('script').value.trim())$('message').textContent='Showing example. Apply your draft or clear the script before exporting.';
-  });
+  for(const [id,file] of [['focus','focus'],['sample','example']]){
+    $(id).onclick=()=>loadExample('Hand-directed',async()=>{
+      const res=await fetch('/'+file+'.json');
+      if(!res.ok)throw Error('Demo unavailable. Try reloading.');
+      return res.json();
+    });
+  }
   $('style').onchange=()=>{clearDownload();styleId=$('style').value;prevCanvasKey='';drawAt(playhead);};
   $('voiceSel').onchange=()=>{stopPlayback();clearDownload();$('ttsStatus').textContent='';rebuildTimeline();pending();};
   $('sfxToggle').onchange=()=>{stopPlayback();clearDownload();};
@@ -892,7 +897,7 @@ async function initStudio(){
     await exportMp4();
   });
   $('exportCancelBtn').onclick=()=>{exportCancelled=true;};
-  $('sample').click();
+  $('fillScript').click();
 }
 
 wire();

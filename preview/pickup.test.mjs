@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {fromScript} from './scenes.mjs';
 import {check,changePose,linked} from './director.mjs';
 import {normalizeStoryboard} from '../src/storyboard.mjs';
+import {gripPointAt} from '../src/layout.mjs';
 import {heldPropsAt,prepareScene,jointsAt} from '../src/renderer.mjs';
 
 function plan(...lines){
@@ -15,11 +16,13 @@ test('one continuous table pickup with reachable contact and supported landing',
   for(const obj of ['key','mug']){
     const [s]=plan('Pick up the '+obj+', move it across the table and put it down.');
     const p=prepareScene(s,3), c=p.chars[0], h=c.holds[0],table=s.props.find(o=>o.id==='side-table');
-    assert.ok(h.pickup&&h.release&&linked(h));
+    assert.ok(h.contact&&h.pickup&&h.release&&linked(h));
+    const grip=point=>gripPointAt(h.id,point.x,point.y,h.scale*c.scale,h.flip??(c.facing<0));
     assert.throws(()=>changePose(s,'wave'));
     for(const [f,point] of [[h.pickup.at,h.pickup],[h.until,h.release]]){
       const hand=jointsAt(p,c,f).J[h.grip];
-      assert.ok(Math.hypot(hand.x-point.x,hand.y-point.y)<15);
+      const g=grip(point);
+      assert.ok(Math.hypot(hand.x-g.x,hand.y-g.y)<15);
       assert.ok(Math.abs(table.y-table.scale*78-point.y-(obj==='key'?78:82)*h.scale)<4);
     }
     for(let i=0;i<90;i++){
@@ -28,7 +31,8 @@ test('one continuous table pickup with reachable contact and supported landing',
       assert.ok(hp[0].y<=h.pickup.y+2,'do not dip into the table');
       if(hp[0].phase==='held'){
         const j=jointsAt(p,c,i/90).J[h.grip];
-        assert.ok(Math.hypot(j.x-hp[0].x,j.y-hp[0].y)<15);
+        const g=grip(hp[0]);
+        assert.ok(Math.hypot(j.x-g.x,j.y-g.y)<15);
       }
     }
   }

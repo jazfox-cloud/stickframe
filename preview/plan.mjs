@@ -679,7 +679,8 @@ function takeTable(s,ch,mem,id,owner,t,prior){
   const pickup={...target,x,y:prior?.landing?.y??target.y,at:.24,dur:.16};
   mem.items[id]??={prop:id,scale,flip:false};
   const h=hold(ch,id,'handR',scale,{item:id,pickup});
-  ch.reach=[{limb:'handR',x,y:pickup.y,at:.07,until:.24}];
+  if(id==='key'||id==='coffee')h.contact=true;
+  else ch.reach=[{limb:'handR',x,y:pickup.y,at:.07,until:.24}];
   then(ch,'phone',.26);
   sound(s,'click',.24);
   if(down){
@@ -687,7 +688,7 @@ function takeTable(s,ch,mem,id,owner,t,prior){
     h.release={...target,x:end};h.until=.89;h.releaseDur=.19;
     ch.xTo=end-dir*103;ch.xMoveAt=.39;ch.xMoveDur=.26;
     then(ch,'idle',.89);
-    ch.reach.push({limb:'handR',x:end,y:target.y,at:.68,until:.92});
+    ch.reach?.push({limb:'handR',x:end,y:target.y,at:.68,until:.92});
     sound(s,'click',.89);
   }
   label(s,down?'Pick up and place':'Pick up');

@@ -9,3 +9,5 @@ dialog input{display:block;padding:8px;border:1px solid #ccd5c8;border-radius:8p
 }
 
 .shot-note{display:block;color:#84410f;background:#fff1d6;font-size:13px;padding:5px 8px;border-radius:6px;margin-top:6px}
+
+.editor h1{margin-bottom:12px}.intro{font-size:17px;color:#425044;margin:0 0 20px}.examples{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px}.examples span{margin-right:5px}.examples button{padding:6px 10px;font-size:13px;margin-bottom:0}#fillScript{margin-bottom:0}
