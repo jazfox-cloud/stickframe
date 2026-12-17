@@ -74,7 +74,7 @@ function hold(ch,id,grip,scale,extra={}){
 }
 function sound(s,type,at){(s.sfx??=[]).push({type,at});}
 function label(s,title){
-  s.text={position:'top',appearAt:.06,content:title,size:92};
+  s.text={position:'top',appearAt:.06,content:title,size:92,backdrop:true};
 }
 function review(s,msg){s._review=msg;}
 function seated(s,ch,action){
@@ -94,31 +94,57 @@ function illuminate(s,p){
   sound(s,'ding',.38);
 }
 
+// A tracked item must start each cut in its last visible state.
+function track(mem,p,name,next,at=.25){
+  mem.items[name]??={prop:p.id,scale:p.scale,flip:false};
+  p.item=name;
+  p.state=mem.states[name]??p.state??next;
+  if(next!==p.state)Object.assign(p,{stateTo:next,stateAt:at,stateDur:.21});
+  mem.states[name]=next;
+  return p;
+}
 function pages(s,ch,t,mem){
   const shut=/\b(closes?|closed|closing|shut\w*|cover\w*|put away)\b/.test(t);
   const open=/\b(open\w*|reopen\w*|flip\w*|turn\w*|reread|read|reading|check|scan\w*)\b/.test(t);
   const negated=stop.test(t.split(/\b(?:close|shut|read|open|check|turn)\w*\b/)[0]);
   const closed=shut?!negated:open?negated:mem.closed;
+  const wasClosed=mem.closed;
   mem.closed=closed;
   mem.book=true;
   if(closed){
-    const recall=/\b(recall|remember|memory|think)\b/.test(t);
-    ch.actions=[{at:0,action:recall?'think':'idle'}];
-    stage(s,'book',686,1168,1.25);
-    stage(s,'side-table',686,1399,1.3);
-    label(s,recall?'Recall':'Book closed');
-    if(shut)sound(s,'click',.12);
+    const recall=/\b(recall\w*|remember\w*|memory|think\w*)\b/.test(t);
+    if(mem.duo){
+      ch.actions=[{at:0,action:recall?'think':'idle'}];
+      stage(s,'book',580,1170,1.1);
+      stage(s,'side-table',580,1399,1.3);
+      return;
+    }
+    const table=stage(s,'side-table',565,1399,1.3);
+    const point={x:table.x,y:1210};
+    if(!wasClosed&&shut&&!negated){
+      seated(s,ch,'sit-read');
+      const h=hold(ch,'open-book','both',1.05,{state:'reading',until:.82,releaseDur:.23,
+        release:{...point,state:'closed',surface:'side-table'}});
+      track(mem,h,'volume','closed',.31);
+      ch.reach=[{limb:'handR',x:point.x,y:point.y,at:.53,until:.9}];
+      sound(s,'click',.52);
+    }else{
+      ch.actions=[{at:0,action:recall?'think':'idle'}];
+      track(mem,stage(s,'open-book',point.x,point.y,1.05,{state:'closed'}),'volume',recall?'recall':'closed');
+    }
+    label(s,recall&&wasClosed?'Recall':'Book closed');
     return;
   }
   const scan=/\b(lost|lose|scan\w*|rebuild|find|review|reread|again|search\w*|check|missing)\b/.test(t);
   const finish=/\b(finish\w*|complete\w*|last|end)\b/.test(t);
   seated(s,ch,scan?'scan':'sit-read');
-  hold(ch,'open-book','both',1.05,{state:scan?'lost':'page-turn',
-    ...(scan||finish?{stateTo:finish?'done':'reading',stateAt:.72}:{})});
+  const h=hold(ch,'open-book','both',1.05,{state:wasClosed?'closed':scan?'lost':'page-turn'});
+  if(mem.duo)Object.assign(h,{stateTo:finish?'done':'reading',stateAt:.67});
+  else track(mem,h,'volume',finish?'done':'reading',wasClosed ? .18 : .62);
   if(scan)ch.gaze=[{at:0,x:-.6,y:.86},{at:.32,x:.72,y:.84},{at:.58,x:-.48,y:.86}];
   if(scan||finish)feel(ch,'happy',.76);
 
-  if(!device.test(t))label(s,scan?'Find the line':'Reading');
+  if(!device.test(t))label(s,wasClosed?'Reopen':scan?'Find the line':'Reading');
 }
 function release(s,ch,id,t,mem){
   const phone=id==='phone',powerOff=/\b(off|dark)\b/.test(t);
@@ -132,7 +158,7 @@ function release(s,ch,id,t,mem){
     mem.phone=/\b(away|outside)\b/.test(t)?'away':h.stateTo||h.state;
   }
   if(/\b(?:in|into|inside)\b.{0,16}\b(pocket|purse|bag|backpack|drawer|suitcase)\b/.test(t)){
-    // No container asset yet. Show the lowering motion and flag the
+    // Unsupported storage target. Show the lowering motion and flag the
     // missing destination instead of inventing a landing surface.
     ch.reach=[{limb:'handR',x:ch.x+55,y:1260,at:.16,until:.68}];
     then(ch,'idle',.65);
@@ -150,7 +176,7 @@ function release(s,ch,id,t,mem){
       stage(s,'chair',212,1363,1.5);
       if(!mem.closed)stage(s,'open-book',259,1346,.8,{state:'reading'});
     }
-    stage(s,'door',722,1290,2.35);
+    stage(s,'door',722,1290,2.35,{state:'closed',stateTo:'open',stateAt:.12,stateDur:.2});
     s.camera={from:{x:493,y:1100,zoom:1.12},to:{x:560,y:1090,zoom:.91}};
     ch.actions=[{action:'walk',at:0}];move(ch,566,.48);
     h.release={x:965,y:phone?1437:1447,scale:.88,surface:'outside-door'};
@@ -209,7 +235,8 @@ function screen(s,ch,t,mem){
     const reading=book.test(t)||mem.book&&!mem.closed&&/\b(read\w*|page|message)\b/.test(t);
     if(reading){
       seated(s,ch,'sit-read');
-      hold(ch,'open-book','both',1.05,{state:'reading'});
+      const volume=hold(ch,'open-book','both',1.05,{state:'reading'});
+      if(!mem.duo)track(mem,volume,'volume','reading');
       mem.book=true;mem.closed=false;
     }
     const p=tabletop(s,'phone',mem.phone==='away'?'off':mem.phone||'off');
@@ -246,11 +273,26 @@ function conversation(s,ch,t,mem,gesture){
   s.characters.push(guest);
   s.camera={from:{x:540,y:1040,zoom:1.03},to:{x:540,y:1070,zoom:1.06}};
   if(mem.door)stage(s,'door',540,1260,2.68);
+  if(/\b(listen\w*|hear\w*)\b/.test(t)){
+    // Cut closer to the person listening. The door is out of this shot.
+    s.props=s.props.filter(p=>p.id!=='door');
+    ch.x=335;guest.x=745;
+    s.camera={from:{x:540,y:1050,zoom:1.22},to:{x:540,y:1060,zoom:1.32}};
+  }
   const both=/\b(both|they|each other|together|two)\b/.test(t);
   const other=partner.test(t);
   const speaking=other?guest:ch,listener=other?ch:guest;
   if(stop.test(t.split(/\b(?:wave|shake|dance|walk|run|listen)\w*\b/)[0])){
     review(s,'Check the action the pair should avoid.');
+    return;
+  }
+  if(/\b(step\w* aside|yield\w*|make[sd]? way)\b/.test(t)){
+    for(const c of both?[ch,guest]:[speaking]){
+      c.actions=[{at:0,action:'yield'}];
+      const left=c===ch;
+      move(c,left?185:895,.42);
+      mem[left?'left':'right']=c.xTo;
+    }
     return;
   }
   if(gesture==='handshake'){
@@ -282,9 +324,9 @@ function conversation(s,ch,t,mem,gesture){
     return;
   }
   const listening=/\b(listen\w*|hear\w*)\b/.test(t);
-  const action=listening?'idle':gesture||'idle';
+  const action=listening?'listen':gesture||'idle';
   speaking.actions=[{at:0,action}];
-  listener.actions=[{at:0,action:listening?'explain':'idle'}];
+  listener.actions=[{at:0,action:listening?'explain':action==='explain'?'listen':'idle'}];
   if(listening||action==='explain'){
     const recipient=listening?speaking:listener;
     feel(recipient,'happy',.62);
@@ -324,14 +366,20 @@ function object(s,ch,t,id,gesture,mem){
       pile&&!writing?{appearAt:.65}:{});
     label(s,writing?'Record':pile?'Total':'Cost');
   }else if(id==='laptop'){
-    const closing=/\b(shut|clos\w*|log out|disconnect\w*)\b/.test(t)&&!stop.test(t);
-    stage(s,'laptop',512,1155,1.25);
+    const closing=/\b(shut\w*|clos\w*|log out|disconnect\w*)\b/.test(t)&&!stop.test(t);
+    const laptop=stage(s,'laptop',512,1200,1.25,{state:'working'});
     stage(s,'side-table',512,1399,1.3);
-    ch.actions=[{action:'type',at:0}];
-    if(closing){
-      then(ch,'idle',.36);
-      feel(ch,'happy',.65);
-      review(s,'Check the screen change. The laptop stays open.');
+    const closed=mem.states.computer==='closed';
+    const reopen=/\b(reopen\w*|open\w*|typing|type\w*|resume\w*)\b/.test(t)&&!stop.test(t);
+    const next=closing||closed&&!reopen?'closed':'working';
+    if(!mem.duo)track(mem,laptop,'computer',next,closing ? .36 : .12);
+    else laptop.state=next;
+    ch.actions=[{action:closed?'idle':'type',at:0}];
+    if(closed&&next==='working')then(ch,'type',.36);
+    if(next==='closed'){
+      if(!closed)then(ch,'idle',.34);
+      label(s,'Laptop closed');
+      return;
     }
     label(s,/\b(email\w*|inbox)\b/.test(t)?'Inbox':'Work');
   }else if(!stop.test(t)&&(id==='dumbbell'||portable.includes(id)&&(motion.test(t)||continued&&!prior.placed))){
@@ -405,7 +453,18 @@ function illustrate(s,ch,t,mem){
   return true;
 }
 
+const passVerb=/\b(give[sn]?|gave|pass(?:es|ed)?|hand(?:s|ed)?|return(?:s|ed)?)\b/;
+const smallItem=t=>/\bkeys?\b/.test(t)?'key':/\bcoins?\b/.test(t)?'coins':
+  /\b(phone|smartphone|mobile)\b/.test(t)?'phone':null;
+function destination(t){
+  if(stop.test(t)||!(/\b(put\w*|slip\w*|drop\w*|place[sd]?|tuck\w*|pack\w*|store[sd]?)\b/.test(t)))return;
+  const kind=t.match(/\b(?:in|into|inside)\b.{0,22}?\b(tote(?: bag)?|bag|box|crate|carton)\b/);
+  if(kind)return /bag|tote/.test(kind[1])?'tote-bag':'box';
+}
 function resolve(t,mem){
+  if(mem.closed&&/\b(recall\w*|remember\w*|reopen\w*)\b/.test(t)&&!device.test(t)&&!computer.test(t))return 'book';
+  if(mem.states.computer==='closed'&&/\b(lid|it|reopen\w*)\b/.test(t)&&!device.test(t)&&!book.test(t))return 'laptop';
+
   if(mem.item&&/\b(it|them)\b/.test(t)&&!device.test(t)&&!book.test(t)&&(put.test(t)||/\b(keep|turn|switch) (it|them) (off|on)\b/.test(t)))return mem.item;
   if(mem.item==='phone'&&/\b(screen|display)\b/.test(t)&&!computer.test(t))return 'phone';
   if(mem.item==='phone'&&/\b(it|that)\b/.test(t)&&stop.test(t)&&/\b(reading|typing|working)\b/.test(t))return 'phone';
@@ -428,10 +487,49 @@ function resolve(t,mem){
   return null;
 }
 
+function exchange(s,ch,mem,id,owner){
+  const guest=actor('guest',715,-1,'idle','neutral');
+  ch.x=365;
+  ch.actions=[{action:'idle',at:0}];
+  s.characters.push(guest);
+  const [give,take]=owner==='guest'?[guest,ch]:[ch,guest];
+  then(give,'give',.21);then(give,'idle',.84);
+  then(take,'receive',.32);feel(take,'happy',.75);
+  // Both palms meet at a shared point before the receiver draws back.
+  give.reach=[{limb:'handR',x:540-give.facing*10,y:1115,at:.27,until:.70}];
+  take.reach=[{limb:'handL',x:540-take.facing*10,y:1115,at:.40,until:.76}];
+  s.camera={from:{x:540,y:1070,zoom:1.10},to:{x:540,y:1090,zoom:1.27}};
+  const scale=mem.items[id]?.scale??.72;
+  const extra={item:id,...(id==='phone'?{state:mem.phone||'lit'}:{})};
+  mem.items[id]??={prop:id,scale,flip:false};
+  hold(give,id,'handR',scale,{...extra,until:.72,transfer:{to:take.id,at:.46,dur:.26}});
+  hold(take,id,'handL',scale,{...extra,at:.72,fromTransfer:true});
+  mem.left=ch.x;mem.right=guest.x;
+  mem.cargo={id,owner:take.id,x:take.x,grip:'handL'};
+  label(s,'Hand over');
+}
+function store(s,ch,mem,id,kind){
+  const x=mem.duo?542:688;
+  ch.x=mem.duo?245:410;
+  ch.actions=[{at:0,action:'carry'}];
+  const box=kind==='box', name='container'+Object.keys(mem.items).length;
+  const bin=stage(s,kind,x,1384,1.16,{state:'open'});
+  track(mem,bin,name,'full',.67);
+  const scale=mem.items[id]?.scale??.75;
+  mem.items[id]??={prop:id,scale,flip:false};
+  const grip=mem.cargo?.id===id&&mem.cargo.grip|| (id==='coins'?'both':'handR');
+  const h=hold(ch,id,grip,scale,{item:id,until:.74,releaseDur:.29,
+    release:{into:name,x,y:box?1350:1342,surface:kind}});
+  if(id==='phone'){h.state=mem.phone||'lit';mem.phoneHeld=false;}
+  ch.reach=(grip==='both'?['handL','handR']:[grip]).map(limb=>({limb,x:x-36,y:1300,at:.32,until:.81}));
+  then(ch,'idle',.57);sound(s,'click',.74);
+  label(s,box?'Into the box':'Into the bag');
+  mem.bin=bin;
+}
 export function planScript(lines){
   const corpus=lines.join(' ').toLowerCase();
   const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
-  const mem={item:null,book:false,closed:false,phone:null,duo:false,door:false,left:230,right:850};
+  const mem={items:{},states:{},item:null,book:false,closed:false,phone:null,duo:false,door:false,left:230,right:850};
   const characters={host:{look:{hair:'spiky',shirt:'blue'}}};
   const scenes=lines.map((narration,i)=>{
     const t=narration.toLowerCase();
@@ -440,7 +538,11 @@ export function planScript(lines){
       characters.guest={look:{hair:'bun',shirt:'green'}};
     }
     if(/\b(doorway|door|entrance|exit)\b/.test(t))mem.door=true;
-    const id=resolve(t,mem);
+    const kind=destination(t);
+    const giving=mem.duo&&passVerb.test(t)&&!stop.test(t)&&!put.test(t)&&!/\b(shake hands|passes? by|passes? through|passes? the time)\b/.test(t);
+    const small=smallItem(t)??(anaphor.test(t)?mem.cargo?.id??mem.item:null);
+    const physical=['key','coins','phone'].includes(small)&&!!(kind||giving);
+    const id=physical?small:resolve(t,mem);
     const previous=mem.cargo?.id===id?mem.cargo:null;
     const owner=partner.test(t)?'guest':/^(?:you|i|we|one)\b/.test(t)?'host':previous?.owner||'host';
     const repeat=/\b(repeat\w*|say\w*|pronounce\w*)\b.*\b(name|word|phrase|answer|line)\b/.test(t);
@@ -455,7 +557,23 @@ export function planScript(lines){
     const speaking=['explain','wave','clap','bow','handshake','celebrate'].includes(gesture);
     const handles=portable.includes(id)&&(motion.test(t)||put.test(t)||previous&&!speaking)||
       id==='phone'&&(put.test(t)||motion.test(t)||/\b(check\w*|off|read\w*)\b/.test(t));
-    if(mem.duo&&!handles&&(speaking||!['book','laptop','coins'].includes(id))){
+    const putting=physical&&kind;
+    const closeBin=mem.bin&&!mem.duo&&!smallItem(t)&&!book.test(t)&&!computer.test(t)&&/\b(clos\w*|shut\w*)\b/.test(t)&&!stop.test(t)&&
+      (mem.bin.id==='box'?/\b(box|crate|carton|it)\b/:/\b(bag|tote|it)\b/).test(t);
+    if(putting)store(s,ch,mem,id,kind);
+    else if(physical&&giving)exchange(s,ch,mem,id,owner);
+    else if(closeBin){
+      const b=mem.bin;
+      ch.x=410;ch.actions=[{at:0,action:'point'}];
+      track(mem,stage(s,b.id,b.x,b.y,b.scale),b.item,'closed',.39);
+      mem.bin=null;
+    }else if(previous&&['phone','coins'].includes(id)&&!stop.test(t)&&/\b(hold\w*|keep\w*|carr\w*)\b/.test(t)&&!put.test(t)){
+      ch.actions=[{at:0,action:'carry'}];
+      hold(ch,id,previous.grip,mem.items[id].scale,{item:id,...(id==='phone'?{state:mem.phone||'lit'}:{})});
+    }else if(id==='coins'&&motion.test(t)&&!stop.test(t)){
+      ch.actions=[{at:0,action:'carry'}];
+      hold(ch,id,'both',.75);
+    }else if(mem.duo&&!handles&&(speaking||!['book','laptop','coins'].includes(id))){
       ch.actions=[{at:0,action:'idle'}];
       conversation(s,ch,t,mem,gesture);
       if(repeat&&/\bname\b/.test(t)&&!mem.door){
@@ -506,7 +624,7 @@ export function planScript(lines){
         for(const g of ch.gaze||[])g.x*=-1;
       }
       for(const c of s.characters)mem[c.id==='guest'?'right':'left']=c.xTo??c.x;
-      if(!handles)review(s,'Check which person handles this object.');
+      if(!handles&&!putting&&id!=='coins')review(s,'Check which person handles this object.');
     }
     if(s.props.some(p=>p.id==='laptop')){
       if(!mem.duo&&mem.deskPhone&&mem.task==='laptop'&&!s.props.some(p=>p.id==='phone')){
@@ -536,9 +654,21 @@ export function planScript(lines){
       s.props.push({...landing,appearAt:0});
       if(table)s.props.push({...table});
     }
-    const carrying=ch.holds?.find(h=>portable.includes(h.id));
+    const carrying=ch.holds?.find(h=>portable.includes(h.id)||h.id==='coins'||h.id==='phone'&&h.item);
+    if(physical&&giving&&!putting){mem.item=id;mem.shape=null;return s;}
+    if(putting){
+      mem.cargo=null;
+      mem.item=null;mem.shape=null;
+      return s;
+    }
     if(carrying&&(!carrying.until||carrying.release)){
-      mem.cargo={id:carrying.id,owner:ch.id,placed:!!carrying.until,x:ch.xTo??ch.x,
+      if(['key','coins'].includes(carrying.id)&&!carrying.release){
+        mem.items[carrying.id]??={prop:carrying.id,scale:carrying.scale,flip:false};
+        carrying.item=carrying.id;
+        carrying.scale=mem.items[carrying.id].scale;
+        if(previous?.grip)carrying.grip=previous.grip;
+      }
+      mem.cargo={id:carrying.id,grip:carrying.grip,owner:ch.id,placed:!!carrying.until,x:ch.xTo??ch.x,
         landing:carrying.release?{id:carrying.id,x:carrying.release.x,y:carrying.release.y,scale:carrying.release.scale,flip:ch.facing<0}:null,table:s.props.find(p=>p.id==='side-table')};
     }else if(!mem.cargo?.placed||id&&!previous)mem.cargo=null;
     // Kitchen scenery contains an extra cup. Isolate scenes that need
@@ -550,5 +680,5 @@ export function planScript(lines){
     mem.item=id;
     return s;
   });
-  return check({version:1,title:lines[0].slice(0,66),characters,scenes});
+  return check({version:1,title:lines[0].slice(0,66),characters,...(Object.keys(mem.items).length?{items:mem.items}:{}),scenes});
 }

@@ -4,8 +4,8 @@ import { qaStoryboard } from '../src/qa.mjs';
 import { normalizeStoryboard } from '../src/storyboard.mjs';
 
 import {setProp,changePose,seated} from './director.mjs';
-export const props = 'open-book phone laptop book box coins clock lightbulb coffee magnifier battery brain heart dumbbell calendar key umbrella plant question-mark checkmark'.split(' ');
-export const actions = 'sit-read sit-phone sit-alert scan idle walk wave point explain think scratch facepalm celebrate clap shrug surprised type phone read lift'.split(' ');
+export const props = 'open-book phone laptop book box tote-bag coins clock lightbulb coffee magnifier battery brain heart dumbbell calendar key umbrella plant question-mark checkmark'.split(' ');
+export const actions = 'sit-read sit-phone sit-alert scan yield listen give receive idle walk wave point explain think scratch facepalm celebrate clap shrug surprised type phone read lift'.split(' ');
 export const moods = 'happy surprised thinking worried excited tired sad neutral'.split(' ');
 export const rooms = 'room office street park classroom kitchen gym stage plain'.split(' ');
 function phrase(value, max) {

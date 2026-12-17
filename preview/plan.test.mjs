@@ -17,10 +17,13 @@ test('open, close, keep shut and reopen refer to the same book',()=>{
     'Turn the page and continue reading.');
   const [open,shut,still,reopen,next]=raw.scenes;
   assert.ok(has(open,'open-book'));
-  for(const s of [shut,still]){
-    assert.ok(!has(s,'open-book')&&has(s,'book'));
-    assert.ok(!acting(s,'sit-read'));
-  }
+  const h=shut.characters[0].holds[0],rest=still.props.find(p=>p.item===h.item);
+  assert.equal(h.stateTo,'closed');
+  assert.equal(h.release.state,'closed');
+  assert.equal(rest.state,'closed');
+  assert.deepEqual([rest.x,rest.y],[h.release.x,h.release.y]);
+  assert.equal(reopen.characters[0].holds[0].item,h.item);
+  assert.equal(reopen.characters[0].holds[0].stateTo,'reading');
   assert.ok(has(reopen,'open-book')&&has(next,'open-book'));
   assert.ok(raw.scenes.every(s=>s.background===open.background));
 });
@@ -102,7 +105,7 @@ test('negation after the main verb does not reverse a positive reading instructi
   assert.ok(has(a,'open-book')&&has(d,'open-book'));
   assert.ok(has(b,'laptop')&&!has(b,'open-book'));
   assert.ok(has(c,'phone'));
-  assert.ok(has(e,'book')&&!has(e,'open-book'));
+  assert.equal(e.characters[0].holds[0].release.state,'closed');
 });
 test('a pair can approach a shared entrance without collapsing into one position',()=>{
   const s=plan('Two people approach the door together.','They both walk through the doorway.',

@@ -1,5 +1,5 @@
 import {actions,props,editLine} from './scenes.mjs';
-import {slots,settings,states,changePose,setProp,check} from './director.mjs';
+import {slots,linked,settings,states,changePose,setProp,check} from './director.mjs';
 const $=id=>document.getElementById(id);
 const choose=(id,items,value)=>{const el=$(id);el.replaceChildren(...items.map(([v,label])=>new Option(label||v,v)));el.value=value;};
 const show=(id,on)=>$(id).parentElement.hidden=!on;
@@ -25,12 +25,16 @@ export function openScene(scene,i){
   $('keepDiagram').value='keep';
   const actor=scene.characters?.[0], objects=slots(scene);
   choose('sceneAction',[['','Keep '+(actor?.actions||[]).map(a=>a.action).join(' → ')],...options(actions)],'');
-  $('sceneAction').disabled=!actor;
+  const handoff=scene.characters?.some(c=>c.holds?.some(h=>h.transfer||h.fromTransfer||h.release?.into));
+  $('sceneAction').disabled=!actor||handoff;
   choose('slot',[...objects.map((p,j)=>[String(j),p.id+(actor?.holds?.includes(p)?' · held':' · scene')]),[String(objects.length),'Add prop']],'0');
   $('slot').onchange=()=>{
     const v=settings(scene,Number($('slot').value));
     choose('sceneProp',[['','None'],...options([...new Set([...props,...(v.prop?[v.prop]:[])])])],v.prop);
     configure(v);
+    const locked=linked(objects[Number($('slot').value)]);
+    for(const field of ['sceneProp','placement','state','stateTo','stateAt','release'])$(field).disabled=locked;
+    $('linkHint').hidden=!locked&&!handoff;
   };
   $('slot').onchange();
   $('sceneProp').onchange=()=>{

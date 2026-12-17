@@ -42,7 +42,7 @@ test('a pronoun following an interruption can refer back to the reading task',()
     'Ignore it and continue reading.','Close the book and remember the details.');
   assert.equal(held(c,'open-book'),'host');
   assert.ok(!held(c,'phone'));
-  assert.ok(d.props.some(p=>p.id==='book'));
+  assert.ok(d.characters[0].holds.some(h=>h.id==='open-book'&&h.release.state==='closed'));
 });
 test('directional changes animate, transfers are ordered, unrelated claims stay unillustrated',()=>{
   const [a,b,c,d,e]=scenes('The ribbon slowly becomes longer.','It gets shorter under pressure.',

@@ -18,7 +18,10 @@ export function prepareScene(scene, sceneDur, prevEndPoses = {}) {
   });
   const endPoses = {};
   for (const c of chars) endPoses[c.id] = c.endPose;
-  return { scene, sceneDur, chars, endPoses };
+  // A decorative prop must not become a second copy of the story object.
+  const occupied = new Set((scene.props ?? []).map(p => p.id));
+  for (const c of chars) for (const h of holdEntriesOf(c)) occupied.add(h.id);
+  return { scene, sceneDur, chars, endPoses, occupied };
 }
 
 function expressionAt(ch, frac) {
@@ -288,7 +291,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
   for (const [layer, factor] of [['far', 0.28], ['mid', 0.62], ['near', 1]]) {
     ctx.save();
     ctx.translate((cam.x - 540) * (1 - factor), (cam.y - 960) * (1 - factor) * 0.55);
-    drawBackground(ctx, scene.background, theme, t, frameSeed, layer);
+    drawBackground(ctx, scene.background, theme, t, frameSeed, layer, prep.occupied);
     ctx.restore();
   }
 
@@ -477,6 +480,14 @@ function drawOnScreenText(ctx, text, theme, scale, frameSeed) {
   const maxW = 940;
   const w = ctx.measureText(text.content).width;
   if (w > maxW) ctx.font = `${size * (maxW / w)}px ${theme.fontDisplay}`;
+  if (text.backdrop) {
+    const width = ctx.measureText(text.content).width + 44 * scale;
+    ctx.save();
+    ctx.fillStyle = theme.bg;
+    roundRectPath(ctx, -width/2, -size*.7, width, size*1.44, 18*scale);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.fillText(text.content, 0, 0);
   const w2 = ctx.measureText(text.content).width;
   ctx.strokeStyle = theme.id === 'whiteboard' ? theme.palette.red : theme.ink;

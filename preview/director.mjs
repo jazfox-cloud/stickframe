@@ -3,6 +3,7 @@ import { qaStoryboard } from '../src/qa.mjs';
 
 export const seated=['sit-read','sit-phone','sit-alert','scan'];
 export const states=PROP_STATES;
+export const linked=p=>!!((p?.item&&(p.release||p.x!=null))||p?.transfer||p?.fromTransfer||p?.release?.into);
 const furniture=['door','chair','side-table'];
 const host=s=>s.characters?.[0];
 // Read the original two-layer handoff, but write only the continuous format.
@@ -25,6 +26,8 @@ export function settings(s,index=0){
 export function changePose(s,action){
   const ch=host(s);
   if(!ch)throw Error('This scene has no actor.');
+  if(s.characters.some(c=>c.holds?.some(h=>h.transfer||h.fromTransfer||h.release?.into)))
+    throw Error('Change the script to restage the handoff.');
   const wasSeated=seated.includes(ch.actions?.[0].action);
   ch.actions=[{at:0,action}];
   for(const k of ['reach','gaze','xTo','xMoveAt','xMoveDur'])delete ch[k];
@@ -44,6 +47,7 @@ export function changePose(s,action){
 }
 export function setProp(s,index,v){
   const ch=host(s),old=slots(s)[index],target=old&&landing(s,old);
+  if(linked(old))throw Error('This object is linked across shots or actors. Update the script to restage it.');
   const oldIndex=ch?.holds?.indexOf(old)??-1;
   const wasHeld=oldIndex>=0;
   const {prop:id,placement,state,stateTo}=v;
@@ -58,9 +62,11 @@ export function setProp(s,index,v){
       (old.until!=null&&f.type==='click'&&f.at===old.until)));
   }
   if(!id)return;
+  if(s.characters?.slice(1).some(c=>c.holds?.some(h=>h.id===id)))throw Error('The other actor already holds this prop.');
   const same=old?.id===id;
   if(slots(s).some(p=>p.id===id&&(!same||(p.instance??id)===(old.instance??id))))throw Error('This prop is already in the scene. Select its slot to edit it.');
-  const info={id,...(same&&old.instance?{instance:old.instance}:{})};
+  const info={id,...(same&&old.item?{item:old.item}:{}),...(same&&old.instance?{instance:old.instance}:{})};
+  if(same&&old.item&&placement!==old.grip)throw Error('Change the script to move a linked object.');
   if(states[id]){
     if(!states[id].includes(state)||stateTo&&!states[id].includes(stateTo))throw Error('Choose a supported state.');
     info.state=state;
