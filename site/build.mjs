@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync,copyFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {brandFiles} from './brand.mjs';
 import {posters} from './art.mjs';
 import {templates} from './templates.mjs';
 import {icon as i} from './icons.mjs';
@@ -12,11 +13,14 @@ for(const file of ['key.mp4','kit.css','kit.mjs','logo.svg','templates.mjs','ico
 const dm='site/node_modules/@fontsource-variable/dm-sans/';
 copyFileSync(dm+'files/dm-sans-latin-wght-normal.woff2',root+'dm.woff2');
 copyFileSync(dm+'LICENSE',root+'dm-LICENSE.txt');
+await brandFiles(root);
 posters(root+'art');
 copyFileSync('site/key-cover.webp',root+'art/key-cover.webp');
 const editorDialog=readFileSync('preview/index.html','utf8').match(/<dialog id="editDialog"[\s\S]*?<\/dialog>/)[0];
 const guide='/how-to-make-stick-figure-animation/';
 const brand='<a class="brand" href="/"><img src="/logo.svg" width="46" height="46" alt="">StickmanKit</a>';
+// Only enable after verifying independent delivery to the owner's mailbox.
+const mail=live?'<a href="mailto:contact@stickmankit.com">contact@stickmankit.com</a>':'';
 const urls=[];
 function page(url,title,desc,body){
  const home=url==='/',error=url==='/404.html';
@@ -34,13 +38,20 @@ On small screens the script leads straight into its player. -->
 ${!live||error?'<meta name="robots" content="noindex,nofollow">':''}
 ${!error?'<link rel="canonical" href="'+host+url+'"><meta property="og:url" content="'+host+url+'">':''}
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:image" content="${host}/art/first-run.webp">
-<link rel="icon" type="image/svg+xml" href="/logo.svg"><link rel="preload" href="/dm.woff2" as="font" type="font/woff2" crossorigin>
+${live&&home?'<meta name="msvalidate.01" content="43A4AF45BBD0BE5F7D4DA2720F5FF6D3">':''}
+<meta property="og:type" content="website"><meta property="og:site_name" content="StickmanKit">
+<meta property="og:image:width" content="768"><meta property="og:image:height" content="432"><meta name="twitter:card" content="summary_large_image">
+<link rel="shortcut icon" href="/favicon.ico?v=1" type="image/x-icon">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=1">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1">
+<link rel="icon" type="image/svg+xml" href="/logo.svg?v=1"><link rel="preload" href="/dm.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/kit.css"><script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"}}</script></head>
 <body data-kit><a class="skip" href="#main">Skip to content</a>
 <header><div class="nav wrap">${brand}<nav>${link('/','Animation maker')}${link('/templates/','Templates')}${link(guide,'How to use')}</nav>
 ${home?'<button class="black" id="download" disabled>'+i('download',18)+'Export MP4</button>':'<a href="/" class="black">Open maker '+i('arrow',17)+'</a>'}</div></header>
 <main id="main" class="wrap">${body}</main>
-<footer><div class="wrap">${brand}<nav>${link('/about/','About')}${link('/contact/','Contact')}${link('/privacy/','Privacy')}${link('/terms/','Terms')}</nav></div></footer>
+<footer><div class="wrap">${brand}<nav>${link('/about/','About')}${link('/contact/','Contact')}${link('/privacy/','Privacy')}${link('/terms/','Terms')}${mail}</nav></div></footer>
 <script type="module" src="/${home?'app':'pages'}.mjs"></script></body></html>`);
 }
 const accent=s=>`<span class="marker">${s}<svg viewBox="0 0 250 18" preserveAspectRatio="none" aria-hidden="true"><path d="M4 12Q83 -2 243 8 M22 13Q120 4 230 12" fill="none" stroke="#FFD139" stroke-width="7" stroke-linecap="round"/></svg></span>`;
@@ -69,6 +80,7 @@ heading('Stickman '+accent('Animation')+' Maker','Turn five English sentences in
 <div class="sectionhead"><h2>${i('pen',23)}Your script</h2><button class="quiet" id="paste">${i('paste',16)}Paste script</button><button class="square" id="clear" aria-label="Clear script" title="Clear script">${i('reset',17)}</button></div>
 <form id="form"><div class="lines">${templates[0].lines.map((v,j)=>`<label class="row"><span>${j+1}</span><input aria-label="Scene ${j+1} narration" type="text" placeholder="Write scene ${j+1}…" required maxlength="130" value="${v}"></label>`).join('')}</div>
 <textarea id="script" hidden></textarea>
+<p class="note inputHint">Use 5–19 words per line. Skip numbers and percentages.</p>
 <div class="options">${select('Style','style','art',[['color','Color doodle'],['bw','Ink'],['modern','Modern'],['whiteboard','Whiteboard']])}
 ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['bf_emma','Emma · UK'],['am_michael','Michael · US']])}</div>
 <p class="note" id="voiceNote" hidden>First use loads a voice model of about 90 MB. Your text stays on this device.</p>
@@ -100,7 +112,7 @@ ${question('What if my download fails?','Use a current desktop browser with H.26
 </section>
 <dialog id="exportDialog" aria-labelledby="outTitle"><div class="sectionhead"><h2 id="outTitle">Export MP4</h2>${close}</div><p id="exportInfo"></p>
 ${select('Quality','quality','frame',[['full','1080p · 30 fps'],['lite','720p · 24 fps']])}
-<p class="note">Keep this tab open while your browser creates the video.</p>
+<p class="note">Keep this tab open. MP4 needs H.264 and AAC support. If your browser blocks saving, use Download again.</p>
 <button class="yellow" id="exportBtn" disabled>${i('download')}Download MP4</button><button id="exportCancelBtn" hidden>Cancel export</button>
 <progress id="exportProgress" max="1" value="0" hidden></progress><p id="exportStatus" role="status"></p><a id="save" hidden>Download again</a></dialog>
 <dialog id="pasteDialog" aria-labelledby="pasteTitle"><div class="sectionhead"><h2 id="pasteTitle">Paste your script</h2>${close}</div><p>Write five English lines, each with 5–19 words. Leave out numbers.</p><textarea id="batch" aria-label="Five lines" rows="8" maxlength="680"></textarea><p id="pasteError" role="alert"></p><button id="useLines" class="yellow">Use script</button></dialog>
@@ -121,17 +133,18 @@ article('How to make a stick figure animation',`
 <h2>Choose a format and voice</h2><p>To match the sample, choose 9:16, Color doodle and Heart · US. Choose 16:9 for a landscape video. CC turns captions on or off. The speaker controls sound effects. Select a voice and animate to hear narration. The first load needs about 90 MB, so choose No voice for a quicker start.</p>
 <h2>Save the MP4</h2><p>Choose Export MP4 and a quality setting, then Download MP4. On slower devices try 720p. Keep this tab open until your download finishes. A current desktop browser with H.264 and AAC encoding is required.</p>
 <p><a href="/templates/">Browse more scripts →</a></p>`));
-page('/about/','About StickmanKit','Learn how StickmanKit turns five sentences into an editable stick figure animation.',article('About StickmanKit',`<p>StickmanKit is a free browser editor for teachers, short video creators and anyone with a small story to tell.</p><p>Five lines become five scenes. A rule-based director matches words to actions, settings and objects. You can change a scene or start again with a different script. It works best with everyday actions you can see.</p><p>Preview and video encoding happen on your device. Optional voiceover uses Kokoro. There is no account or cloud project library.</p><a class="yellow" href="/templates/">Explore templates ${i('arrow')}</a>`));
-page('/contact/','Feedback & support | StickmanKit','Prepare a private issue summary for StickmanKit and learn what to try when a video fails.',article('Feedback & support',`<p>For a failed export, try 720p with No voice in a current desktop browser. For an unexpected action, describe which scene needs work.</p><h2>Prepare a feedback note</h2><p>Nothing is sent from this page. Copy the summary to share with the person who invited you. Leave out private scripts and personal information.</p>
+page('/about/','About StickmanKit','Learn how StickmanKit turns five sentences into an editable stick figure animation.',article('About StickmanKit',`<p>Jazfox maintains StickmanKit, a free browser editor for teachers, short video creators and anyone with a small story to tell.</p><p>Five lines become five scenes. A rule-based director matches words to actions, settings and objects. You can change a scene or start again with a different script. It works best with everyday actions you can see.</p><p>Preview and video encoding happen on your device. Optional voiceover uses Kokoro. There is no account or cloud project library.</p><a class="yellow" href="/templates/">Explore templates ${i('arrow')}</a>`));
+page('/contact/','Feedback & support | StickmanKit','Prepare a private issue summary for StickmanKit and learn what to try when a video fails.',article('Feedback & support',`<p>For a failed export, try 720p with No voice in a current desktop browser. For an unexpected action, describe which scene needs work.</p><h2>Prepare a feedback note</h2><p>${mail?'Email '+mail+' for help or corrections. Copy the summary below and paste it into your email app.':'Create a local note to keep or share. Email support is not available yet.'} Nothing is sent automatically. Leave out private scripts and personal information.</p>
 <label>Where did it happen?<select id="area"><option>Script</option><option>Preview</option><option>Voice</option><option>MP4 download</option><option>Other</option></select></label>
 <label>What were you trying to do?<textarea rows="2" id="expected" placeholder="For example, move the key in the third scene"></textarea></label>
 <label>What happened?<textarea rows="3" id="feedback" placeholder="Describe the result or the error you saw"></textarea></label>
 <pre id="summary" aria-live="polite" hidden></pre><button class="yellow" id="copy">Copy feedback</button><p id="copied" role="status"></p>`));
-page('/privacy/','Privacy | StickmanKit','Learn how scripts, optional narration, site requests and video downloads work in your browser.',article('Privacy',`<h2>Scripts and videos</h2><p>Scripts, scene edits, generated audio and video frames are processed in this tab. The editor does not send your text or generated video to a server. Refreshing or leaving can discard your work. Exported files stay wherever you save them.</p><h2>Network requests</h2><p>Your browser requests this site’s files from the host. If you select narration, the speech engine may also download model, voice and runtime files from Hugging Face and content delivery networks. They can receive request details such as your IP address and browser type. Your browser may cache these files. You can skip those requests by using No voice.</p><h2>Feedback and measurement</h2><p>This version has no sign-in, advertising or external analytics scripts. It keeps timing information in memory during the session. Feedback is copied only when you request it. You choose whether to share it.</p><a href="/contact/">Feedback & support</a>`));
+page('/privacy/','Privacy | StickmanKit','Learn how scripts, optional narration, site requests and video downloads work in your browser.',article('Privacy',`<h2>Scripts and videos</h2><p>Scripts, scene edits, generated audio and video frames are processed in this tab. The editor does not send your text or generated video to a server. Refreshing or leaving can discard your work. Exported files stay wherever you save them.</p><h2>Network requests</h2><p>Your browser requests this site’s files from the host. If you select narration, the speech engine may also download model, voice and runtime files from Hugging Face and content delivery networks. They can receive request details such as your IP address and browser type. Your browser may cache these files. You can skip those requests by using No voice.</p><h2>Feedback and measurement</h2><p>This version has no sign-in, advertising or external analytics scripts. It keeps timing information in memory during the session. Feedback is copied only when you request it. You choose whether to share it.${mail?' If you email support, Cloudflare routes your address and message to our Gmail inbox so we can respond.':''}</p><a href="/contact/">Feedback & support</a>`));
 page('/terms/','Terms of use | StickmanKit','Read the terms of use for the free StickmanKit browser editor.',article('Terms of use',`<p>Use the editor with material you have the right to use. You are responsible for the text you enter and for reviewing the video before sharing it. Do not use it to impersonate, harm or mislead others.</p><p>The editor is provided free of charge. Visuals and speech may be inaccurate. Performance and export support depend on your device. Save a copy of your video before leaving.</p><h2>Credits</h2><p>Includes <a href="/kokoro-LICENSE.txt">Kokoro JS</a>, <a href="/mediabunny-LICENSE.txt">Mediabunny</a>, <a href="/dm-LICENSE.txt">DM Sans</a>, <a href="/patrick-hand-LICENSE.txt">Patrick Hand</a>, <a href="/caveat-LICENSE.txt">Caveat</a> and <a href="/noto-sans-LICENSE.txt">Noto Sans</a>.</p>`));
 page('/404.html','Page not found | StickmanKit','Return to the animation maker.',article('Page not found','<p>This page is missing.</p><a href="/" class="yellow">Open the maker</a>'));
 write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+urls.map(url=>'<url><loc>'+url+'</loc></url>').join('')+'</urlset>');
+write('_redirects',live?['stickmankit.pages.dev','www.stickmankit.com'].map(alias=>'https://'+alias+'/* '+host+'/:splat 301').join('\n')+'\n':'');
 if(live){
- write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+host+'/sitemap.xml\n');
+ write('robots.txt','User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nAllow: /\nSitemap: '+host+'/sitemap.xml\n');
  write('_headers',readFileSync(root+'_headers','utf8').replace('  X-Robots-Tag: noindex, nofollow\n',''));
 }

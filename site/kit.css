@@ -175,3 +175,7 @@ footer nav{font-size:14px;gap:17px}article{margin:40px auto;font-size:16px}artic
 .example-film{text-align:center}
 .example-film button{margin-top:10px}
 @media(max-width:640px){.example-film{margin-bottom:28px}.lesson video{margin-bottom:0}}
+.inputHint{font-size:13px;margin:10px 0 0}
+footer nav{flex-wrap:wrap;justify-content:center}
+footer a[href^="mailto:"]{overflow-wrap:anywhere}
+@media(max-width:540px){footer nav{row-gap:12px}}

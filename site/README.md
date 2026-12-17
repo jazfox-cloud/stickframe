@@ -22,3 +22,7 @@ Open [the local editor](http://127.0.0.1:8936/). Only the generated `kit-static/
 - The gallery estimates duration without narration. Voice synthesis in a browser worker replaces those estimates with audio timings. The first use may download roughly 90 MB plus runtime assets. Browser support for H.264 and AAC is required for MP4 export.
 - The guide sample is a smaller encode of the browser export of the spare key template with Heart, Color doodle, portrait and captions enabled. No personal data or credentials are needed to build it.
 - No remote inference provider, upload service, signup, analytics or email delivery is enabled. Feedback is a local summary with an explicit copy button. Scripts are not saved on reload.
+
+## Git-backed Pages
+
+The Pages project uses the repository root, branch `site/stickmankit`, command `sh site/pages-build.sh`, output `kit-static`, Node 22 and `SKIP_DEPENDENCY_INSTALL=1`. Static assets only. The build installs the two scoped lockfiles, independent of the CLI renderer and its weights. Other branches default to noindex. A public build includes the verified contact alias. The alias and mail destination are managed separately in Cloudflare Email Routing. Never commit forwarding destinations, API tokens or private receipts.

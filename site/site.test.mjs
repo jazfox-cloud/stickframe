@@ -27,18 +27,27 @@ test('template links and four balanced categories',()=>{
     for(const line of lines)assert.ok(page.includes('<li>'+line+'</li>'));
   }
 });
-test('preview is excluded from search, pages have local assets and valid links',()=>{
+test('index directives match the build, pages have local assets and valid links',()=>{
+  const live=process.env.KIT_PUBLIC==='1';
+  if(live){
+    assert.match(read('robots.txt'),/User-agent: \*\nAllow: \/\nSitemap: https:\/\/stickmankit\.com\/sitemap.xml/);
+    assert.doesNotMatch(read('_headers'),/X-Robots-Tag: noindex/);
+    assert.match(read('_redirects'),/stickmankit\.pages\.dev\/\* https:\/\/stickmankit\.com\/:splat 301/);
+  }else{
   assert.match(read('robots.txt'),/Disallow: \//);
   assert.match(read('_headers'),/X-Robots-Tag: noindex/);
+  }
   const routes=Array.from(read('sitemap.xml').matchAll(/<loc>https:\/\/stickmankit\.com\/([^<]*)<\/loc>/g),m=>m[1]);
   assert.equal(new Set(routes).size,7);
   for(const url of [...routes,'404.html']){
     const html=read(url==='404.html'?url:url+'index.html');
     assert.equal(html.match(/<h1>/g)?.length,1);
-    assert.match(html,/name="robots" content="noindex,nofollow"/);
+    assert.equal(html.includes('name="robots" content="noindex,nofollow"'),!live||url==='404.html');
+    assert.equal(html.includes('href="mailto:contact@stickmankit.com"'),live);
+    assert.match(html,/apple-touch-icon/);
     if(url!=='404.html')assert.ok(html.includes('rel="canonical" href="https://stickmankit.com/'+url+'"'));
     for(const [,path] of html.matchAll(/(?:src|href|poster)="([^"]+)"/g)){
-      if(path.startsWith('https://stickmankit.com/'))continue;
+      if(path.startsWith('https://stickmankit.com/')||path==='mailto:contact@stickmankit.com')continue;
       assert.match(path,/^\/(?!\/)|^#/);
       const local=path.split(/[?#]/)[0].slice(1);
       assert.ok(existsSync(new URL(!local||local.endsWith('/')?local+'index.html':local,root)),path);
