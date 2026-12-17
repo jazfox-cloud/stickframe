@@ -51,8 +51,13 @@ export const SHIRT_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple
 // stateTo on it is a validation error, not a silent no-op.
 export const PROP_STATES = {
   'phone': ['off', 'lit', 'message'],
-  'open-book': ['reading', 'lost', 'page-turn', 'done'],
+  'open-book': ['reading', 'lost', 'page-turn', 'done', 'closed', 'recall'],
+  'laptop': ['closed', 'open', 'working'],
+  'box': ['open', 'closed', 'full'],
+  'tote-bag': ['open', 'closed', 'full'],
+  'door': ['closed', 'open'],
 };
+export const DEFAULT_STATE_DUR = 0.15;
 // Props held with both hands when grip is omitted (renderer mirrors this).
 export const TWO_HAND_PROPS = ['box', 'book', 'open-book', 'laptop', 'dumbbell', 'brain', 'heart', 'battery'];
 export const DEFAULT_RELEASE_DUR = 0.12;
@@ -154,6 +159,36 @@ export function validateStoryboard(sb, catalogs) {
   if (sb.characters !== undefined && !isPlainObject(sb.characters))
     err(`characters must be an object mapping id -> {look}, got ${typeName(sb.characters)}`);
   const cast = isPlainObject(sb.characters) ? sb.characters : {};
+  // Cross-scene item registry (B): one physical object keeps identity,
+  // prop type, size and orientation across scenes. Appearances refer
+  // to it with "item": "<id>" on a scene prop or a hold; state and
+  // resting position must continue from the previous appearance.
+  if (sb.items !== undefined && !isPlainObject(sb.items))
+    err(`items must be an object mapping id -> {prop, scale?, flip?}, got ${typeName(sb.items)}`);
+  const items = isPlainObject(sb.items) ? sb.items : {};
+  for (const [id, it] of Object.entries(items)) {
+    if (!isPlainObject(it)) { err(`items.${id} must be an object {prop, scale?, flip?}`); continue; }
+    if (typeof it.prop !== 'string' || (catalogs && !catalogs.props.includes(it.prop)))
+      err(`items.${id}.prop "${it.prop}" unknown prop`);
+    if (it.scale !== undefined && !(typeof it.scale === 'number' && it.scale > 0 && it.scale <= 3))
+      err(`items.${id}.scale must be a number in (0, 3]`);
+    if (it.flip !== undefined && typeof it.flip !== 'boolean')
+      err(`items.${id}.flip must be a boolean (orientation is fixed per item)`);
+  }
+  const itemApps = []; // {item, scene, at, end, startState, endState, resting, scale, flip, what}
+  const resolveItem = (what, o) => {
+    if (o.item === undefined || o.item === null) return o.id ?? null;
+    const it = items[o.item];
+    if (!it) { err(`${what} item "${o.item}" not declared in top-level items`); return o.id ?? null; }
+    if (o.id !== undefined && o.id !== null && o.id !== it.prop)
+      err(`${what} id "${o.id}" conflicts with items.${o.item}.prop "${it.prop}" — an item never changes what it is`);
+    if (o.scale !== undefined && o.scale !== null && it.scale !== undefined &&
+        Math.abs(o.scale - it.scale) > 0.001)
+      err(`${what} scale ${o.scale} differs from items.${o.item}.scale ${it.scale} — the same object keeps its size across scenes`);
+    if (o.flip !== undefined && o.flip !== null && it.flip !== undefined && o.flip !== it.flip)
+      err(`${what} flip ${o.flip} differs from items.${o.item}.flip ${it.flip} — orientation is preserved`);
+    return it.prop;
+  };
   for (const [id, c] of Object.entries(cast)) {
     if (!isPlainObject(c)) { err(`characters.${id} must be an object, got ${typeName(c)}`); continue; }
     const look = isPlainObject(c.look) ? c.look : {};
@@ -250,6 +285,12 @@ export function validateStoryboard(sb, catalogs) {
         err(`${what} stateTo "${o.stateTo}" requires stateAt (scene fraction when the switch happens)`);
       if (o.stateAt != null && o.stateTo == null)
         err(`${what} stateAt=${o.stateAt} without stateTo has no effect — add stateTo or remove stateAt`);
+      if (o.stateDur !== undefined && o.stateDur !== null) {
+        if (typeof o.stateDur !== 'number' || !Number.isFinite(o.stateDur) || o.stateDur <= 0 || o.stateDur > 0.5)
+          err(`${what} stateDur must be a number in (0, 0.5] (scene fraction the state change animates over)`);
+        if (o.stateTo == null)
+          err(`${what} stateDur without stateTo/stateAt has no effect`);
+      }
       if (stateAt !== null && winFrom !== null && stateAt < winFrom)
         err(`${what} stateAt=${stateAt} is before it appears/is picked up at ${winFrom} — the switch would never be seen`);
       if (stateAt !== null && winTo !== null && stateAt >= winTo)
@@ -270,8 +311,10 @@ export function validateStoryboard(sb, catalogs) {
 
     for (const p of Array.isArray(sc.props) ? sc.props : []) {
       if (!isPlainObject(p)) { err(`${at}.props entries must be objects, got ${typeName(p)}`); continue; }
-      if (catalogs && !catalogs.props.includes(p.id)) err(`${at}.props id "${p.id}" unknown (have: ${catalogs.props.join(', ')})`);
-      const what = `${at}.props "${p.id}"`;
+      const propId = resolveItem(`${at}.props "${p.item ?? p.id}"`, p);
+      if (catalogs && propId && !catalogs.props.includes(propId)) err(`${at}.props id "${propId}" unknown (have: ${catalogs.props.join(', ')})`);
+      if (!propId) err(`${at}.props entries need id or item`);
+      const what = `${at}.props "${p.item ?? propId}"`;
       coordField(`${what} x`, p.x, { keywords: true });
       coordField(`${what} y`, p.y);
       coordField(`${what} xTo`, p.xTo, { keywords: true });
@@ -283,7 +326,13 @@ export function validateStoryboard(sb, catalogs) {
         err(`${what} moveDur must be a number in (0, 1], got ${JSON.stringify(p.moveDur)}`);
       if (p.instance !== undefined && p.instance !== null && typeof p.instance !== 'string')
         err(`${what} instance must be a string id distinguishing same-type items`);
-      checkPropState(what, p.id, p, appearAt, 1.0001);
+      checkPropState(what, propId, p, appearAt, 1.0001);
+      if (p.item && items[p.item]) itemApps.push({
+        item: p.item, scene: i, at: appearAt, end: 1, kind: 'scene',
+        startState: p.state ?? null, endState: p.stateTo ?? p.state ?? null,
+        resting: { x: p.xTo ?? p.x, y: p.yTo ?? p.y },
+        startPos: { x: p.x, y: p.y }, what,
+      });
     }
     for (const ch of Array.isArray(sc.characters) ? sc.characters : []) {
       if (!isPlainObject(ch)) { err(`${at}.characters entries must be objects, got ${typeName(ch)}`); continue; }
@@ -306,8 +355,12 @@ export function validateStoryboard(sb, catalogs) {
       // items (phone#a, phone#b) are never conflated, while the same
       // item held twice at once is a duplication error.
       const holdEntries = [];
+      const sceneCharIds = (Array.isArray(sc.characters) ? sc.characters : []).map((c) => c?.id);
       const addHold = (what, h, legacy = false) => {
-        if (catalogs && !catalogs.props.includes(h.id)) err(`${what} id "${h.id}" unknown prop`);
+        const propId = resolveItem(what, h);
+        if (catalogs && propId && !catalogs.props.includes(propId)) err(`${what} id "${propId}" unknown prop`);
+        if (!propId) err(`${what} needs id or item`);
+        h = { ...h, id: propId };
         const atF = fracField(`${what} at`, h.at) ?? 0;
         const untilF = fracField(`${what} until`, h.until);
         if (untilF !== null && untilF <= atF)
@@ -349,9 +402,42 @@ export function validateStoryboard(sb, catalogs) {
         } else if (h.releaseDur !== undefined && h.releaseDur !== null) {
           err(`${what} releaseDur without release has no effect — add release {x, y} or remove releaseDur`);
         }
+        if (h.release?.into !== undefined && h.release?.into !== null &&
+            typeof h.release.into !== 'string')
+          err(`${what} release.into must be the container identity (scene prop instance/item id)`);
+        if (h.fromTransfer !== undefined && typeof h.fromTransfer !== 'boolean')
+          err(`${what} fromTransfer must be a boolean`);
+        // transfer: hand the item to another character in this scene.
+        // The giver hold ends exactly when the receiver hold begins;
+        // the renderer eases the item palm-to-palm, one copy only.
+        if (h.transfer !== undefined && h.transfer !== null) {
+          if (legacy) err(`${what} transfer is only supported on holds[] entries`);
+          if (!isPlainObject(h.transfer)) err(`${what} transfer must be an object {to, at, dur?}`);
+          else {
+            if (!sceneCharIds.includes(h.transfer.to) || h.transfer.to === ch.id)
+              err(`${what} transfer.to "${h.transfer.to}" must be another character in this scene`);
+            const tAt = fracField(`${what} transfer.at`, h.transfer.at, true);
+            const tDur = h.transfer.dur ?? 0.18;
+            if (typeof tDur !== 'number' || !(tDur > 0 && tDur <= 0.5))
+              err(`${what} transfer.dur must be a number in (0, 0.5]`);
+            if (tAt !== null && (tAt < atF || (untilF !== null && tAt >= untilF)))
+              err(`${what} transfer.at=${tAt} must fall inside the hold interval ${atF}..${untilF}`);
+            if (tAt !== null && untilF !== null && Math.abs(tAt + tDur - untilF) > 0.001)
+              err(`${what} transfer must end when the hold ends: transfer.at + dur = ${tAt}+${tDur}, until=${untilF}`);
+            if (h.release) err(`${what} cannot both release and transfer the same item`);
+          }
+        }
+        if (h.item && items[h.item]) itemApps.push({
+          item: h.item, scene: i, at: atF,
+          end: h.release ? 1 : (untilF ?? 1), kind: 'hold',
+          startState: h.state ?? null,
+          endState: h.release?.state ?? h.stateTo ?? h.state ?? null,
+          resting: h.release && !h.release.into ? { x: h.release.x, y: h.release.y } : null,
+          stored: !!h.release?.into, what,
+        });
         const grip = h.grip ?? (TWO_HAND_PROPS.includes(h.id) ? 'both' : 'handR');
         holdEntries.push({
-          what, id: h.id, identity: h.instance ?? h.id,
+          what, id: h.id, identity: h.instance ?? h.item ?? h.id,
           at: atF, until: untilF ?? 1, grip,
           hands: grip === 'both' ? ['handL', 'handR'] : [grip],
         });
@@ -503,6 +589,51 @@ export function validateStoryboard(sb, catalogs) {
       }
     }
   });
+  // Transfer receivers must actually take the item at the hand-off
+  // instant (same identity, at == giver until, fromTransfer).
+  scenes.forEach((sc, i) => {
+    if (!isPlainObject(sc)) return;
+    const chars = Array.isArray(sc.characters) ? sc.characters : [];
+    for (const giver of chars) for (const h of giver?.holds ?? []) {
+      if (!h?.transfer) continue;
+      const identity = h.instance ?? h.item ?? h.id;
+      const recv = chars.find((c) => c.id === h.transfer.to);
+      const take = (recv?.holds ?? []).find((rh) =>
+        (rh.instance ?? rh.item ?? rh.id) === identity &&
+        Math.abs((rh.at ?? 0) - (h.until ?? -1)) < 0.001);
+      if (!take)
+        err(`scenes[${i}] character "${giver.id}" transfers "${identity}" to "${h.transfer.to}" at ${h.until}, but "${h.transfer.to}" has no hold for it starting then — add holds:[{${h.item ? `item:"${h.item}"` : `id:"${h.id}"`}, at:${h.until}, fromTransfer:true}]`);
+      else if (take.fromTransfer !== true)
+        err(`scenes[${i}] character "${h.transfer.to}" hold "${identity}" receives a transfer — mark fromTransfer:true so it does not pop in`);
+    }
+  });
+  // Cross-scene continuity per item: no state teleport, no landing
+  // teleport, no two copies at once. Omitted state inherits.
+  const byItem = new Map();
+  for (const app of itemApps) {
+    if (!byItem.has(app.item)) byItem.set(app.item, []);
+    byItem.get(app.item).push(app);
+  }
+  for (const [item, apps] of byItem) {
+    apps.sort((a, b) => a.scene - b.scene || a.at - b.at);
+    let prev = null;
+    for (const app of apps) {
+      if (prev) {
+        if (app.scene === prev.scene && app.at < prev.end - 0.001)
+          err(`${app.what}: item "${item}" already exists in this scene (${prev.what}, until ${prev.end}) — one object, one copy; stagger the appearances`);
+        const prevEnd = prev.endState ?? prev.inheritedEnd ?? null;
+        if (prevEnd && app.startState && app.startState !== prevEnd)
+          err(`${app.what}: item "${item}" was "${prevEnd}" at the end of its last appearance (scene ${prev.scene}) but starts "${app.startState}" here — state cannot teleport; transition with stateTo in the earlier scene or start from "${prevEnd}" (omit state to inherit)`);
+        if (prev.resting && app.kind === 'scene' && app.startPos &&
+            (Math.abs(app.startPos.x - prev.resting.x) > 2 || Math.abs(app.startPos.y - prev.resting.y) > 2))
+          err(`${app.what}: item "${item}" was left at (${prev.resting.x},${prev.resting.y}) but reappears at (${app.startPos.x},${app.startPos.y}) — landing position is preserved; pick it up with a hold to move it`);
+        if (prev.stored && app.kind === 'scene')
+          err(`${app.what}: item "${item}" was stored inside a container — take it out with a hold, do not restage it as a scene prop`);
+      }
+      app.inheritedEnd = app.endState ?? app.startState ?? prev?.endState ?? prev?.inheritedEnd ?? null;
+      prev = app;
+    }
+  }
   if (errs.length) throw new StoryboardError('invalid storyboard:\n- ' + errs.join('\n- '));
   return true;
 }
@@ -510,10 +641,25 @@ export function validateStoryboard(sb, catalogs) {
 // Fill defaults, resolve keywords, sort tracks. Returns a new object.
 export function normalizeStoryboard(sb) {
   const resolveX = (x) => (typeof x === 'string' ? (X_KEYWORDS[x] ?? 540) : x ?? 540);
+  const items = sb.items ?? {};
+  const itemState = {}; // last known end state per item, for inheritance
+  const fillItem = (o) => {
+    const it = o.item ? items[o.item] : null;
+    const state = o.state ?? (o.item ? itemState[o.item] ?? null : null);
+    if (o.item) itemState[o.item] = o.release?.state ?? o.stateTo ?? state ?? itemState[o.item] ?? null;
+    return {
+      id: o.id ?? it?.prop ?? null,
+      item: o.item ?? null,
+      scale: o.scale ?? it?.scale ?? null,
+      flip: o.flip ?? it?.flip ?? false,
+      state,
+    };
+  };
   return {
     version: 1,
     title: sb.title ?? 'Untitled',
     characters: sb.characters ?? {},
+    items,
     scenes: sb.scenes.map((sc) => ({
       narration: sc.narration.trim(),
       background: sc.background ?? 'plain',
@@ -528,16 +674,21 @@ export function normalizeStoryboard(sb) {
       sfx: sc.sfx ?? [],
       text: sc.text ?? null,
       diagram: sc.diagram ? { x: 540, y: 680, scale: 1, ...sc.diagram } : null,
-      props: (sc.props ?? []).map((p) => ({
-        x: 540, y: 1200, scale: 1, flip: false, appearAt: 0, ...p,
-        x: resolveX(p.x),
-        xTo: p.xTo !== undefined ? resolveX(p.xTo) : null,
-        yTo: p.yTo ?? null,
-        moveAt: p.moveAt ?? 0, moveDur: p.moveDur ?? 0.4,
-        state: p.state ?? null, stateTo: p.stateTo ?? null,
-        stateAt: p.stateAt ?? null, behind: p.behind,
-        instance: p.instance ?? null,
-      })),
+      props: (sc.props ?? []).map((p) => {
+        const f = fillItem(p);
+        return {
+          x: 540, y: 1200, appearAt: 0, ...p,
+          id: f.id, item: f.item, scale: f.scale ?? 1, flip: f.flip,
+          x: resolveX(p.x),
+          xTo: p.xTo !== undefined ? resolveX(p.xTo) : null,
+          yTo: p.yTo ?? null,
+          moveAt: p.moveAt ?? 0, moveDur: p.moveDur ?? 0.4,
+          state: f.state, stateTo: p.stateTo ?? null,
+          stateAt: p.stateAt ?? null, stateDur: p.stateDur ?? null,
+          behind: p.behind,
+          instance: p.instance ?? null,
+        };
+      }),
       characters: (sc.characters ?? []).map((ch) => ({
         id: ch.id,
         x: resolveX(ch.x),
@@ -557,19 +708,28 @@ export function normalizeStoryboard(sb) {
         holdStateTo: ch.holdStateTo ?? null,
         holdStateAt: ch.holdStateAt ?? null,
         holdGrip: ch.holdGrip ?? null,
-        holds: (ch.holds ?? []).map((h) => ({
-          id: h.id, instance: h.instance ?? null, at: h.at ?? 0, until: h.until ?? null,
-          grip: h.grip ?? null, scale: h.scale ?? null,
-          state: h.state ?? null, stateTo: h.stateTo ?? null,
-          stateAt: h.stateAt ?? null, gripOffset: h.gripOffset ?? null,
-          release: h.release ? {
-            x: h.release.x, y: h.release.y,
-            scale: h.release.scale ?? null,
-            state: h.release.state ?? null,
-            surface: h.release.surface ?? null,
-          } : null,
-          releaseDur: h.releaseDur ?? null,
-        })),
+        holds: (ch.holds ?? []).map((h) => {
+          const f = fillItem(h);
+          return {
+            id: f.id, item: f.item, instance: h.instance ?? null,
+            at: h.at ?? 0, until: h.until ?? null,
+            grip: h.grip ?? null, scale: f.scale,
+            state: f.state, stateTo: h.stateTo ?? null,
+            stateAt: h.stateAt ?? null, stateDur: h.stateDur ?? null,
+            gripOffset: h.gripOffset ?? null,
+            transfer: h.transfer ? { to: h.transfer.to, at: h.transfer.at,
+              dur: h.transfer.dur ?? 0.18 } : null,
+            fromTransfer: h.fromTransfer ?? false,
+            release: h.release ? {
+              x: h.release.x, y: h.release.y,
+              scale: h.release.scale ?? null,
+              state: h.release.state ?? null,
+              surface: h.release.surface ?? null,
+              into: h.release.into ?? null,
+            } : null,
+            releaseDur: h.releaseDur ?? null,
+          };
+        }),
         gaze: (ch.gaze ?? []).map((g) => ({ at: 0, x: 0, y: 0, ...g })).sort((a, b) => a.at - b.at),
         reach: (ch.reach ?? []).map((r) => ({ limb: 'handR', x: 540, y: 1000, at: 0, until: 1, ...r, x: resolveX(r.x) })),
       })),

@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "title": "Close It, Recall It, Reopen It",
+  "_handWritten": "ALL fields hand-authored (round2 B demo). Same item 'novel' across scenes; no statistics; not a blind test.",
+  "characters": {
+    "reader": {
+      "look": {
+        "hair": "bun",
+        "shirt": "green"
+      }
+    }
+  },
+  "items": {
+    "novel": {
+      "prop": "open-book",
+      "scale": 1.05,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Open reading -> animated close (stateDur) -> release onto side table, closed.",
+      "narration": "Read the page, then close the book.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 480,
+          "y": 1150,
+          "zoom": 1.3
+        },
+        "to": {
+          "x": 500,
+          "y": 1150,
+          "zoom": 1.22
+        }
+      },
+      "props": [
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 545,
+          "y": 1399,
+          "scale": 1.3
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-read",
+              "at": 0
+            },
+            {
+              "action": "sit-alert",
+              "at": 0.62
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.7
+            }
+          ],
+          "holds": [
+            {
+              "item": "novel",
+              "at": 0,
+              "until": 0.84,
+              "grip": "both",
+              "state": "reading",
+              "stateTo": "closed",
+              "stateAt": 0.48,
+              "stateDur": 0.24,
+              "release": {
+                "x": 545,
+                "y": 1210,
+                "state": "closed",
+                "surface": "side-table"
+              },
+              "releaseDur": 0.2
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 545,
+              "y": 1230,
+              "at": 0.64,
+              "until": 0.92
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.3,
+              "y": 0.85
+            },
+            {
+              "at": 0.7,
+              "x": 0.8,
+              "y": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Recall beat: closed book rests at the exact landing; state closed->recall (sparkles), reader thinks, gaze up.",
+      "narration": "Now recall the idea without looking.",
+      "background": "room",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 500,
+          "y": 1150,
+          "zoom": 1.22
+        },
+        "to": {
+          "x": 490,
+          "y": 1130,
+          "zoom": 1.3
+        }
+      },
+      "props": [
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 545,
+          "y": 1399,
+          "scale": 1.3
+        },
+        {
+          "item": "novel",
+          "x": 545,
+          "y": 1210,
+          "state": "closed",
+          "stateTo": "recall",
+          "stateAt": 0.25,
+          "stateDur": 0.2
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-alert",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "thinking",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.8
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.6,
+              "y": -0.8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reopen: same item, state recall->reading animated, then page-turn to done. State omitted would inherit; written explicitly here.",
+      "narration": "Open it again and check yourself.",
+      "background": "room",
+      "transition": "fade",
+      "camera": {
+        "from": {
+          "x": 490,
+          "y": 1130,
+          "zoom": 1.3
+        },
+        "to": {
+          "x": 480,
+          "y": 1150,
+          "zoom": 1.36
+        }
+      },
+      "props": [
+        {
+          "id": "chair",
+          "x": 285,
+          "y": 1363,
+          "scale": 1.5
+        },
+        {
+          "id": "side-table",
+          "x": 545,
+          "y": 1399,
+          "scale": 1.3
+        }
+      ],
+      "characters": [
+        {
+          "id": "reader",
+          "x": 320,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "sit-read",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0
+            }
+          ],
+          "holds": [
+            {
+              "item": "novel",
+              "at": 0,
+              "grip": "both",
+              "state": "recall",
+              "stateTo": "reading",
+              "stateAt": 0.18,
+              "stateDur": 0.26
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.3,
+              "y": 0.85
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

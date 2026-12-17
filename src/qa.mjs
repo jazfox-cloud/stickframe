@@ -54,6 +54,7 @@ const CHECK_IDS = [
   'held-prop-frame',
   'held-prop-caption',
   'handoff-continuity',
+  'item-uniqueness',
 ];
 
 const right = (r) => r.x + r.w;
@@ -135,7 +136,8 @@ export function qaStoryboard(sbNormalized, opts = {}) {
     for (const ch of prep.chars) {
       for (const h of holdEntriesOf(ch)) {
         const events = [h.at ?? 0];
-        if (h.stateAt != null) events.push(h.stateAt);
+        if (h.stateAt != null) events.push(h.stateAt, h.stateAt + (h.stateDur ?? 0.15));
+        if (h.transfer) events.push(h.transfer.at);
         if (h.until != null) {
           events.push(h.until);
           if (h.release) events.push(h.until - (h.releaseDur ?? DEFAULT_RELEASE_DUR));
@@ -248,7 +250,12 @@ export function qaStoryboard(sbNormalized, opts = {}) {
           const area = intersectArea(a.bbox, b.bbox);
           const smaller = Math.min(a.bbox.w * a.bbox.h, b.bbox.w * b.bbox.h);
           const ratio = smaller ? area / smaller : 0;
-          if (ratio > 0.15) {
+          // Depth lanes: a nearer character (larger scale, lower
+          // ground line) passing a farther one is staging, not
+          // interpenetration — that is how yielding reads on screen.
+          const differentLane = Math.abs((a.scale ?? 1) - (b.scale ?? 1)) >= 0.15 &&
+            Math.abs((a.groundY ?? 0) - (b.groundY ?? 0)) >= 70;
+          if (ratio > 0.15 && !differentLane) {
             fail('interpenetration', sceneIdx, frac, `${a.id}|${b.id}`, ratio * 1000,
               `characters "${a.id}" and "${b.id}" bboxes overlap ${fmt(ratio * 100)}% of the smaller body (>15%)`);
           }
@@ -401,6 +408,29 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         }
       }
 
+      // ---- item-uniqueness: one physical item (explicit item/instance
+      // identity) must be visible exactly once — transfer and storage
+      // included. Stored items are inside their container, not drawn.
+      {
+        const seen = new Map();
+        const note = (identity, where) => {
+          if (!seen.has(identity)) seen.set(identity, []);
+          seen.get(identity).push(where);
+        };
+        for (const p of scene.props ?? []) {
+          const identity = p.instance ?? p.item ?? null;
+          if (identity && frac >= (p.appearAt ?? 0)) note(identity, 'scene prop');
+        }
+        for (const ch of prep.chars)
+          for (const hp of heldPropsAt(prep, ch, frac))
+            if ((hp.h.item || hp.h.instance) && hp.phase !== 'stored')
+              note(hp.identity, `${ch.id} (${hp.phase})`);
+        for (const [identity, wheres] of seen)
+          if (wheres.length > 1)
+            fail('item-uniqueness', sceneIdx, frac, `item:${identity}`, 900,
+              `scene ${sceneIdx} item "${identity}" is visible ${wheres.length} times at frac ${frac.toFixed(3)} (${wheres.join(', ')}) — one object, one copy`);
+      }
+
       // ---- key-action-frame: acting characters framed at action beats ----
       if (keyFracSet.has(frac)) {
         for (const ch of layout.chars) {
@@ -450,12 +480,27 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         fail('handoff-continuity', sceneIdx, h.until, subject + ':duplicate', 900,
           'A released item remains visible and cannot also be held. Use different instance IDs for distinct items.');
       }
+      if (h.release.into) {
+        const container = (scene.props ?? []).find(p =>
+          (p.instance ?? p.item ?? p.id) === h.release.into);
+        if (!container) {
+          fail('handoff-continuity', sceneIdx, h.until, subject + ':container', 900,
+            `scene ${sceneIdx} prop "${identity}" is stored into "${h.release.into}" but no scene prop with that identity exists — stage the container`);
+        } else {
+          const ext = PROP_EXTENTS[container.id] ?? { hx: 100, hy: 100 };
+          const cs = container.scale ?? 1;
+          const dx = Math.abs(h.release.x - container.x), dy = Math.abs(h.release.y - container.y);
+          if (dx > ext.hx * cs + 40 || dy > ext.hy * cs + 40)
+            fail('handoff-continuity', sceneIdx, h.until, subject + ':container', Math.max(dx, dy),
+              `scene ${sceneIdx} prop "${identity}" release point (${h.release.x},${h.release.y}) is not at container "${h.release.into}" (${container.x},${container.y}) — stored items must land in the container mouth`);
+        }
+      }
       const ratio = (h.release.scale ?? h.scale ?? .52) / (h.scale ?? .52);
-      if (ratio < .55 || ratio > 1.8) {
+      if (!h.release.into && (ratio < .55 || ratio > 1.8)) {
         fail('handoff-continuity', sceneIdx, h.until, subject + ':blend', Math.abs(Math.log(ratio))*1000,
           'Size changes by ' + ratio.toFixed(2) + 'x over the full handoff. Keep the release scale within 0.55–1.8x of the hold scale.');
       }
-      if (!before || !after || after.phase !== 'released') {
+      if (!before || !after || after.phase !== (h.release.into ? 'stored' : 'released')) {
         fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}`, 1000,
           `scene ${sceneIdx} character "${ch.id}" prop "${identity}" disappears at let-go frac ${h.until} (before: ${before?.phase ?? 'absent'}, after: ${after?.phase ?? 'absent'})`);
         continue;
@@ -476,12 +521,12 @@ export function qaStoryboard(sbNormalized, opts = {}) {
         prev = current;
       }
       const sizeRatio = after.scale / Math.max(0.01, before.scale);
-      if (sizeRatio < 0.55 || sizeRatio > 1.8) {
+      if (!h.release.into && (sizeRatio < 0.55 || sizeRatio > 1.8)) {
         fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:size`, Math.abs(Math.log(sizeRatio)) * 1000,
           `scene ${sceneIdx} prop "${identity}" changes size ${sizeRatio.toFixed(2)}x at let-go (held scale ${before.scale.toFixed(2)} -> released ${after.scale.toFixed(2)}) — identity must stay traceable`);
       }
       for (const p of scene.props ?? []) {
-        const pIdentity = p.instance ?? p.id;
+        const pIdentity = p.instance ?? p.item ?? p.id;
         if (pIdentity !== identity) continue;
         fail('handoff-continuity', sceneIdx, h.until, `${ch.id}:${identity}:duplicate`, 900,
           `scene ${sceneIdx} prop "${identity}" is both released by "${ch.id}" at frac ${h.until} and staged as a scene prop (appearAt ${p.appearAt ?? 0}) — one item must exist once; drop the scene prop, the release draws it`);

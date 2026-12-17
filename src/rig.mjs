@@ -390,6 +390,59 @@ export const ACTIONS = {
       weightShift: sweep * 8, rootY: Math.sin(t * 5.4) * 1.6,
     });
   },
+  yield(t, dur) {
+    // step-aside / let-pass: weight back, open palm toward the other
+    // person, slight bow of the head. Pair with xTo moving aside.
+    const p = clamp(t / Math.max(0.5, dur), 0, 1);
+    const f = easeOut(clamp(p / 0.35, 0, 1)) * (p > 0.85 ? 1 - easeInOut((p - 0.85) / 0.15) * 0.4 : 1);
+    return pose({
+      lean: lerp(0.02, -0.1, f), spine: 0.04 * f,
+      weightShift: lerp(0, -20, f), hipDrop: 10 * f,
+      shR: lerp(0.14, 1.05, f), elR: lerp(0.3, 0.25, f),
+      shL: lerp(-0.14, -0.55, f), elL: lerp(0.3, 0.7, f),
+      hipR: 0.12 * f, kneeR: 0.16 * f, hipL: -0.2 * f, kneeL: 0.2 * f,
+      headTilt: lerp(0, 0.14, f),
+    });
+  },
+  listen(t) {
+    // attentive listening: lean in, head tilted, periodic small nods,
+    // hands quiet. The counterpart to explain.
+    const nod = Math.max(0, Math.sin(t * 2.1)) ** 6;
+    return pose({
+      lean: 0.16, spine: 0.08, weightShift: 10,
+      shR: 0.28, elR: 1.95, shL: 0.2, elL: 1.55,
+      headTilt: 0.18 + nod * 0.16,
+      rootY: Math.sin(t * 1.6) * 1.6,
+    });
+  },
+  give(t, dur) {
+    // extend the holding hand toward the receiver and hold the offer;
+    // the item itself eases palm-to-palm via holds[].transfer.
+    const p = clamp(t / Math.max(0.5, dur), 0, 1);
+    const f = easeOut(clamp(p / 0.4, 0, 1));
+    return pose({
+      lean: lerp(0.02, 0.18, f), weightShift: lerp(0, 16, f),
+      shR: lerp(0.4, 1.25, f), elR: lerp(0.9, 0.18, f),
+      shL: -0.2, elL: 0.5,
+      hipR: 0.14 * f, kneeR: 0.1, hipL: -0.12 * f, kneeL: 0.12,
+      headTilt: lerp(0, 0.1, f),
+    });
+  },
+  receive(t, dur) {
+    // reach out with both hands, take, draw the item in toward chest.
+    const p = clamp(t / Math.max(0.5, dur), 0, 1);
+    const reachF = easeOut(clamp(p / 0.45, 0, 1));
+    const drawF = easeInOut(clamp((p - 0.55) / 0.45, 0, 1));
+    return pose({
+      lean: lerp(0.04, 0.2, reachF) - 0.12 * drawF,
+      weightShift: lerp(0, 14, reachF) - 8 * drawF,
+      shR: lerp(0.3, 1.2, reachF) - 0.45 * drawF,
+      elR: lerp(0.6, 0.22, reachF) + 0.75 * drawF,
+      shL: lerp(0.24, 1.0, reachF) - 0.4 * drawF,
+      elL: lerp(0.7, 0.35, reachF) + 0.7 * drawF,
+      headTilt: lerp(0.05, 0.22, reachF) - 0.1 * drawF,
+    });
+  },
   handshake(t, dur) {
     // V2: greeting handshake. The renderer IK-pins handR to the shared
     // contact point; this pose supplies the body language around it:

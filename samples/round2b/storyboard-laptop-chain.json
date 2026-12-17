@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "title": "Close It, Recall It, Reopen It (Laptop)",
+  "_handWritten": "ALL fields hand-authored (round2 B reuse demo, non-book prop). Same item 'laptop1'; no statistics.",
+  "characters": {
+    "worker": {
+      "look": {
+        "hair": "cap",
+        "shirt": "blue",
+        "glasses": true
+      }
+    }
+  },
+  "items": {
+    "laptop1": {
+      "prop": "laptop",
+      "scale": 0.95,
+      "flip": false
+    }
+  },
+  "scenes": [
+    {
+      "_hand": "Working -> animated close on the table; landing position fixed for later scenes.",
+      "narration": "Finish the draft, then close the laptop.",
+      "background": "office",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 560,
+          "y": 1120,
+          "zoom": 1.05
+        },
+        "to": {
+          "x": 570,
+          "y": 1120,
+          "zoom": 1.0
+        }
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 720,
+          "y": 1399,
+          "scale": 1.45
+        },
+        {
+          "item": "laptop1",
+          "x": 720,
+          "y": 1202,
+          "state": "working",
+          "stateTo": "closed",
+          "stateAt": 0.55,
+          "stateDur": 0.24
+        }
+      ],
+      "characters": [
+        {
+          "id": "worker",
+          "x": 470,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "type",
+              "at": 0
+            },
+            {
+              "action": "idle",
+              "at": 0.68
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "neutral",
+              "at": 0
+            },
+            {
+              "expression": "happy",
+              "at": 0.75
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 660,
+              "y": 1245,
+              "at": 0,
+              "until": 0.6
+            },
+            {
+              "limb": "handL",
+              "x": 610,
+              "y": 1255,
+              "at": 0,
+              "until": 0.6
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.9,
+              "y": 0.35
+            },
+            {
+              "at": 0.75,
+              "x": 0.4,
+              "y": 0.1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Recall: closed laptop at same landing, worker thinks.",
+      "narration": "Recall the next step before reopening.",
+      "background": "office",
+      "transition": "cut",
+      "camera": {
+        "from": {
+          "x": 570,
+          "y": 1120,
+          "zoom": 1.0
+        },
+        "to": {
+          "x": 560,
+          "y": 1100,
+          "zoom": 1.08
+        }
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 720,
+          "y": 1399,
+          "scale": 1.45
+        },
+        {
+          "item": "laptop1",
+          "x": 720,
+          "y": 1202
+        }
+      ],
+      "characters": [
+        {
+          "id": "worker",
+          "x": 470,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "think",
+              "at": 0
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "thinking",
+              "at": 0
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.6,
+              "y": -0.8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_hand": "Reopen: closed->working animated (state inherited, omitted), typing resumes.",
+      "narration": "Open it and type the next step.",
+      "background": "office",
+      "transition": "fade",
+      "camera": {
+        "from": {
+          "x": 560,
+          "y": 1100,
+          "zoom": 1.08
+        },
+        "to": {
+          "x": 570,
+          "y": 1120,
+          "zoom": 1.05
+        }
+      },
+      "props": [
+        {
+          "id": "side-table",
+          "x": 720,
+          "y": 1399,
+          "scale": 1.45
+        },
+        {
+          "item": "laptop1",
+          "x": 720,
+          "y": 1202,
+          "stateTo": "working",
+          "stateAt": 0.2,
+          "stateDur": 0.26
+        }
+      ],
+      "characters": [
+        {
+          "id": "worker",
+          "x": 470,
+          "facing": 1,
+          "actions": [
+            {
+              "action": "idle",
+              "at": 0
+            },
+            {
+              "action": "type",
+              "at": 0.42
+            }
+          ],
+          "expressions": [
+            {
+              "expression": "happy",
+              "at": 0.3
+            }
+          ],
+          "reach": [
+            {
+              "limb": "handR",
+              "x": 660,
+              "y": 1245,
+              "at": 0.4,
+              "until": 1
+            },
+            {
+              "limb": "handL",
+              "x": 610,
+              "y": 1255,
+              "at": 0.4,
+              "until": 1
+            }
+          ],
+          "gaze": [
+            {
+              "at": 0,
+              "x": 0.9,
+              "y": 0.35
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

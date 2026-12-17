@@ -18,7 +18,7 @@ export const PROPS = [
   'calendar', 'key', 'umbrella', 'plant', 'speech-bubble', 'question-mark',
   'checkmark', 'arrow-sign',
   // seated focus-task family (generic props with state variants):
-  'open-book', 'side-table',
+  'open-book', 'side-table', 'tote-bag',
 ];
 export const DIAGRAMS = [
   'bar-chart', 'donut', 'balance-scale', 'timeline',
@@ -660,7 +660,21 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       break;
     }
     case 'laptop': {
+      if (propState === 'closed') {
+        // flat slab, lid shut, logo dot — clearly not in use
+        PO([[-102, 30], [102, 30], [88, 62], [-88, 62]], P.blue, 1);
+        B(-96, 8, 192, 26, 10, P.sky, 2);
+        BL(0, 21, 9, 9, P.yellow, 3);
+        break;
+      }
       B(-88, -78, 176, 118, 10, P.sky, 1);
+      if (propState === 'working') {
+        // screen content: text lines + blinking cursor
+        ctx.strokeStyle = theme.inkSoft; ctx.lineWidth = 6;
+        L(-66, -52, 30, -52, 20); L(-66, -28, 52, -28, 21); L(-66, -4, 12, -4, 22);
+        if (Math.sin(t * 5) > 0) { ctx.strokeStyle = P.red; L(20, -14, 20, 6, 23); }
+        ctx.strokeStyle = theme.ink; ctx.lineWidth = 9;
+      }
       ctx.strokeStyle = P.blue; ctx.lineWidth = 7;
       PA([[-62, 8], [-28, -28], [8, -6], [58, -52]], 2);
       ctx.strokeStyle = theme.ink; ctx.lineWidth = 9;
@@ -681,6 +695,23 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       break;
     }
     case 'box': {
+      if (propState === 'open' || propState === 'full') {
+        // open container: flaps up, dark mouth; full = contents mound
+        PO([[-78, -6], [-112, -66], [-30, -66], [-24, -6]], P.orange, 20);
+        PO([[30, -6], [24, -66], [104, -58], [72, -2]], P.orange, 21);
+        PO([[-78, -14], [72, -14], [72, 82], [-78, 82]], P.brown, 1);
+        ctx.fillStyle = theme.fillProps ? '#4a3421' : theme.inkSoft;
+        ctx.beginPath(); ctx.ellipse(-3, -14, 72, 17, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = theme.ink; ctx.lineWidth = 9;
+        circle(ctx, theme, -3, -14, 72, 17, seed + 22, frameSeed);
+        if (propState === 'full') {
+          BL(-34, -26, 30, 20, P.yellow, 23);
+          BL(8, -34, 34, 24, P.green, 24);
+          BL(42, -24, 26, 18, P.pink, 25);
+        }
+        B(-52, 22, 52, 36, 3, theme.fillProps ? '#ffffff' : null, 6);
+        break;
+      }
       PO([[-78, -30], [30, -30], [30, 82], [-78, 82]], P.brown, 1);
       PO([[-78, -30], [-38, -78], [72, -78], [30, -30]], P.orange, 2);
       PO([[30, -30], [72, -78], [72, 34], [30, 82]], P.brown, 3);
@@ -772,11 +803,51 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       break;
     }
     case 'door': {
+      // visible threshold strip + step in both states: crossing it is
+      // the readable "through the doorway" beat.
+      PO([[-92, 96], [92, 96], [112, 118], [-112, 118]], P.orange, 30);
+      L(-92, 96, 92, 96, 31);
+      if (propState === 'open') {
+        // dark doorway, panel swung toward viewer-left, light spill
+        B(-62, -96, 124, 192, 6, theme.fillProps ? '#33404f' : theme.inkSoft, 1);
+        PO([[-62, -96], [-118, -64], [-118, 104], [-62, 96]], P.brown, 2);
+        B(-104, -44, 34, 58, 4, P.orange, 3);
+        BL(-72, 8, 9, 9, P.yellow, 4);
+        if (theme.fillProps) {
+          ctx.fillStyle = P.yellow; ctx.globalAlpha = 0.35;
+          ctx.beginPath();
+          ctx.moveTo(-50, 96); ctx.lineTo(58, 96); ctx.lineTo(128, 150); ctx.lineTo(-16, 150);
+          ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = theme.ink; ctx.lineWidth = 9;
+        break;
+      }
       B(-62, -96, 124, 192, 6, P.brown, 1);
       B(-44, -78, 88, 72, 4, P.orange, 2);
       B(-44, 14, 88, 62, 4, P.orange, 3);
       BL(38, 2, 10, 10, P.yellow, 4);
-      L(-78, 96, 78, 96, 5);
+      break;
+    }
+    case 'tote-bag': {
+      // generic container: handles, trapezoid body; open = dark mouth,
+      // full = contents peeking out.
+      ctx.lineWidth = 10;
+      PA([[-42, -34], [-42, -86], [42, -86], [42, -34]], 1);
+      ctx.lineWidth = 9;
+      PO([[-72, -36], [72, -36], [58, 92], [-58, 92]], P.green, 2);
+      if (propState === 'open' || propState === 'full') {
+        ctx.fillStyle = theme.fillProps ? '#274435' : theme.inkSoft;
+        ctx.beginPath(); ctx.ellipse(0, -36, 70, 16, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = theme.ink;
+        circle(ctx, theme, 0, -36, 70, 16, seed + 3, frameSeed);
+        if (propState === 'full') {
+          BL(-28, -48, 28, 19, P.yellow, 4);
+          BL(18, -54, 30, 22, P.pink, 5);
+        }
+      } else {
+        L(-72, -36, 72, -36, 6);
+      }
+      BL(0, 30, 20, 20, P.yellow, 7);
       break;
     }
     case 'magnifier': {
@@ -988,6 +1059,22 @@ function propDraw(ctx, id, theme, t, frameSeed, seed, propState = null) {
       // flip back/forth), 'page-turn' (continuous turning),
       // 'done' (last page, ribbon bookmark, check line filled).
       const st = propState ?? 'reading';
+      if (st === 'closed' || st === 'recall') {
+        // shut book: cover, spine, page block, ribbon bookmark.
+        // 'recall' adds thought sparkles — same object, mind on it.
+        PO([[-66, -84], [54, -84], [54, 88], [-66, 88]], P.red, 1);
+        PO([[54, -84], [74, -66], [74, 70], [54, 88]], theme.fillProps ? '#ffffff' : null, 2);
+        L(-44, -84, -44, 88, 3);
+        B(-30, -54, 58, 44, 4, P.yellow, 4);
+        PO([[24, 88], [24, 44], [36, 56], [48, 44], [48, 88]], P.orange, 7);
+        if (st === 'recall') {
+          for (const [sx, sy, r] of [[-52, -118, 10], [6, -136, 13], [58, -112, 9]]) {
+            const tw = 0.7 + 0.3 * Math.sin(t * 4 + sx);
+            BL(sx, sy, r * tw, r * tw, P.yellow, 40 + sx);
+          }
+        }
+        break;
+      }
       const turnCycle = st === 'page-turn' ? (t * 0.55) % 1
         : st === 'lost' ? Math.abs(Math.sin(t * 2.2)) * 0.42
         : Math.max(0, Math.sin(t * 1.05)) ** 10;
@@ -1145,8 +1232,22 @@ function svgPathsFor(id, Ctor) {
   return items;
 }
 
+const STATEFUL_PROPS = ['open-book', 'laptop', 'box', 'tote-bag', 'door'];
 export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
-  const { flip = false, t = 0, frameSeed = 0, seed = hashStr(id), state = null } = opts;
+  const { flip = false, t = 0, frameSeed = 0, seed = hashStr(id), state = null,
+    stateFrom = null, stateBlend = 1 } = opts;
+  if (stateFrom && stateBlend < 1) {
+    // animated state change: old state fades/squeezes out while the
+    // new state fades in (closing/opening reads as motion).
+    ctx.save(); ctx.globalAlpha = 1 - stateBlend;
+    drawProp(ctx, id, theme, x, y, scale * (1 - 0.12 * Math.sin(stateBlend * Math.PI)),
+      { flip, t, frameSeed, seed, state: stateFrom });
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha = stateBlend;
+    drawProp(ctx, id, theme, x, y, scale, { flip, t, frameSeed, seed, state });
+    ctx.restore();
+    return;
+  }
   ctx.save();
   setup(ctx, theme); // round lineCap/Join for the hand-drawn feel
   // a lit phone vibrates on the surface it rests on / in the hand
@@ -1156,7 +1257,7 @@ export function drawProp(ctx, id, theme, x, y, scale = 1, opts = {}) {
   ctx.scale((flip ? -1 : 1) * scale, scale);
   ctx.lineWidth = 9; // local units; scales with prop
   const Ctor = injectedPath2D || globalThis.Path2D;
-  if (SVG_PROPS[id] && Ctor) {
+  if (SVG_PROPS[id] && Ctor && !(state && STATEFUL_PROPS.includes(id))) {
     propOverlay(ctx, id, theme, t, frameSeed, seed, 'pre', state);
     for (const { p, fill, stroke, width } of svgPathsFor(id, Ctor)) {
       if (theme.fillProps && fill) {

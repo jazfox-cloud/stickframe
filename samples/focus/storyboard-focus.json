@@ -314,7 +314,7 @@
       ]
     },
     {
-      "_hand": "Beat 4 (round2): pull-back reveals door + outside landing area; book left on chair, phone carried in hand, continuous release handoff to a clear landing right of the door frame (release {x:1020,y:1405,scale:0.78,state:off}), held beat on the landed phone, relief. Hand-written fields: all.",
+      "_hand": "Beat 4 (round2b): door closed->open with visible threshold, reader walks THROUGH the doorway, sets phone down outside (release handoff), steps back inside; relief beat. Five sentences verbatim. Hand-written fields: all.",
       "narration": "Leave your phone outside the room.",
       "background": "room",
       "transition": "cut",
@@ -335,7 +335,11 @@
           "id": "door",
           "x": 875,
           "y": 1309,
-          "scale": 2.1
+          "scale": 2.1,
+          "state": "closed",
+          "stateTo": "open",
+          "stateAt": 0.3,
+          "stateDur": 0.18
         },
         {
           "id": "chair",
@@ -368,9 +372,9 @@
         {
           "id": "reader",
           "x": 320,
-          "xTo": 655,
-          "xMoveAt": 0.16,
-          "xMoveDur": 0.44,
+          "xTo": 800,
+          "xMoveAt": 0.14,
+          "xMoveDur": 0.46,
           "facing": 1,
           "actions": [
             {
@@ -379,7 +383,7 @@
             },
             {
               "action": "walk",
-              "at": 0.16
+              "at": 0.14
             },
             {
               "action": "idle",
@@ -462,7 +466,8 @@
           "id": "door",
           "x": 875,
           "y": 1309,
-          "scale": 2.1
+          "scale": 2.1,
+          "state": "open"
         },
         {
           "id": "chair",

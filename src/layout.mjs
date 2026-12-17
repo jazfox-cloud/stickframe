@@ -163,6 +163,7 @@ export const PROP_EXTENTS = {
   'arrow-sign': { hx: 98, hy: 107 },
   'open-book': { hx: 112, hy: 84 },
   'side-table': { hx: 92, hy: 92 },
+  'tote-bag': { hx: 84, hy: 96 },
 };
 const DEFAULT_EXTENT = { hx: 100, hy: 100 };
 
@@ -459,7 +460,7 @@ export function computeLayout(prep, frac, opts = {}) {
       bbox: rectToScreen(bboxWorld),
       bboxWorld,
       head: { x: headScreen.x, y: headScreen.y, r: headWorld.r * cam.zoom },
-      headWorld,
+      headWorld, scale, groundY,
     };
   });
 
