@@ -535,26 +535,27 @@ function exchange(s,ch,mem,id,owner){
   label(s,'Hand over');
 }
 function store(s,ch,mem,id,kind){
-  const x=mem.duo?542:688;
-  ch.x=mem.duo?245:410;
+  const x=540;
+  ch.x=437;
   ch.actions=[{at:0,action:'carry'}];
   const box=kind==='box', name='container'+Object.keys(mem.items).length;
-  const bin=stage(s,kind,x,1384,1.16,{state:'open'});
+  const bin=stage(s,kind,x,box?1245:1234,1.16,{state:'open'});
   track(mem,bin,name,'full',.67);
   const scale=mem.items[id]?.scale??.75;
   mem.items[id]??={prop:id,scale,flip:false};
   const grip=mem.cargo?.id===id&&mem.cargo.grip|| (id==='coins'?'both':'handR');
   const h=hold(ch,id,grip,scale,{item:id,until:.74,releaseDur:.29,
-    release:{into:name,x,y:box?1350:1342,surface:kind}});
+    release:{into:name,x,y:box?1229:1192,surface:kind}});
   if(id==='phone'){
     h.state=mem.states.phone??(mem.phone==='away'?'off':mem.phone||'lit');
     mem.phone=mem.states.phone=h.state;
     mem.phoneHeld=false;
   }
-  ch.reach=(grip==='both'?['handL','handR']:[grip]).map(limb=>({limb,x:x-36,y:1300,at:.32,until:.81}));
+  ch.reach=(grip==='both'?['handL','handR']:[grip]).map(limb=>({limb,x,y:h.release.y,at:.32,until:.81}));
   then(ch,'idle',.57);sound(s,'click',.74);
   label(s,box?'Into the box':'Into the bag');
-  mem.bin=bin;
+  mem.bin=mem.stored[id]=bin;
+  mem.binItem=id;
 }
 // A reaction changes the speaker, not ownership. Only carry forward an
 // established, hand-held item. A new task or two-handed action ends the insert.
@@ -617,10 +618,104 @@ function continueContainer(s,ch,t,mem,owner){
   return true;
 }
 
+const liftOff=/\b(pick(?:s|ed|ing)? (?:it |them )?up|lift(?:s|ed|ing)?|grab(?:s|bed|bing)?)\b/;
+const fromBin=/\b(retriev\w*|remov\w*|pull\w*|take[sn]?|taking|get[st]?)\b.{0,38}\b(out|from|back|bag|box|crate|tote)\b|\b(retriev\w*|remov\w*)\b/;
+function closeShot(s,ch,mem,owner,x){
+  const right=mem.duo&&owner==='guest',dir=right?-1:1;
+  ch.id=right?'guest':'host';ch.facing=dir;ch.x=x-dir*103;
+  ch.actions=[{at:0,action:'idle'}];
+  if(mem.duo)s.characters.push(actor(right?'host':'guest',right?210:870,-dir,'idle','neutral'));
+  s.camera={from:{x:540,y:1090,zoom:1},to:{x:540,y:1100,zoom:mem.duo?1.02:1.15}};
+  return dir;
+}
+function takeTable(s,ch,mem,id,owner,t,prior){
+  const scale=mem.items[id]?.scale??.66;
+  const down=put.test(t),right=mem.duo&&owner==='guest';
+  const table=prior?.table??{id:'side-table',x:540,y:1340,scale:1.3};
+  s.props.push({...table});
+  const target=tableTarget(table,id,scale);
+  if(id==='key')target.y+=Math.round(8*scale);
+  const x=prior?.landing?.x??table.x+(down?(right?61:-61):0);
+  const dir=closeShot(s,ch,mem,owner,x);
+  const pickup={...target,x,y:prior?.landing?.y??target.y,at:.24,dur:.16};
+  mem.items[id]??={prop:id,scale,flip:false};
+  const h=hold(ch,id,'handR',scale,{item:id,pickup});
+  ch.reach=[{limb:'handR',x,y:pickup.y,at:.07,until:.24}];
+  then(ch,'phone',.26);
+  sound(s,'click',.24);
+  if(down){
+    const end=table.x+dir*61;
+    h.release={...target,x:end};h.until=.89;h.releaseDur=.19;
+    ch.xTo=end-dir*103;ch.xMoveAt=.39;ch.xMoveDur=.26;
+    then(ch,'idle',.89);
+    ch.reach.push({limb:'handR',x:end,y:target.y,at:.68,until:.92});
+    sound(s,'click',.89);
+  }
+  label(s,down?'Pick up and place':'Pick up');
+  mem.cargo={id,owner:ch.id,x:ch.xTo??ch.x,grip:h.grip,placed:down,
+    landing:down?{id,x:h.release.x,y:h.release.y,scale,flip:false}:null,table};
+  mem.item=id;
+}
+function takeStored(s,ch,mem,id,owner,give){
+  const bin=mem.stored[id], name=bin.item, x=bin.x;
+  const dir=closeShot(s,ch,mem,owner,x);
+  const at=.32;
+  const b=track(mem,stage(s,bin.id,x,bin.y,bin.scale),name,'open',mem.states[name]==='full'?at:.03);
+  if(b.stateTo)b.stateDur=.18;
+  const y=Math.round(bin.y-(bin.id==='box'?14:36)*bin.scale);
+  const scale=mem.items[id].scale,extra={item:id};
+  if(id==='phone'){
+    extra.state=mem.states.phone;
+    mem.phoneHeld=true;
+  }
+  const h=hold(ch,id,'handR',scale,{...extra,at,retrieve:{from:name,x,y,at,dur:.18}});
+  ch.reach=[{limb:'handR',x,y,at:.15,until:at}];
+  then(ch,'carry',.35);sound(s,'click',at);
+  mem.cargo={id,owner:ch.id,x:ch.x,grip:h.grip};
+  if(give&&mem.duo){
+    const other=s.characters[1];
+    other.x=540+dir*245;
+    then(ch,'give',.51);then(other,'receive',.54);
+    const mid=(other.x+ch.x)/2;
+    ch.reach.push({limb:'handR',x:mid,y:1115,at:.55,until:.83});
+    other.reach=[{limb:'handL',x:mid,y:1115,at:.55,until:.84}];
+    h.transfer={to:other.id,at:.62,dur:.2};h.until=.82;
+    hold(other,id,'handL',scale,{...extra,at:.82,fromTransfer:true});
+    mem.cargo={id,owner:other.id,x:other.x,grip:'handL'};
+  }
+  delete mem.stored[id];
+  if(mem.bin?.item===name){mem.bin=null;mem.binItem=null;}
+  mem.item=id;
+  label(s,give?'Take out and give':'Take out');
+}
+function crossDoor(s,ch,mem,t,who){
+  const sign=/\bleft(?:ward)?\b/.test(t)?-1:/\bright(?:ward)?\b/.test(t)?1:who==='guest'?-1:1;
+  const at=x=>sign===1?x:1080-x;
+  const guest=actor('guest',0,sign,'idle','happy');
+  s.characters.push(guest);
+  const [passer,yielder]=who==='guest'?[guest,ch]:[ch,guest];
+  Object.assign(yielder,{x:at(514),xTo:at(333),xMoveAt:.18,xMoveDur:.31,y:72,scale:1.06,facing:sign,
+    actions:[{action:'walk',at:0},{action:'yield',at:.49},{action:'idle',at:.9}]});
+  Object.assign(passer,{x:at(245),xTo:at(860),xMoveAt:.24,xMoveDur:.64,y:-127,scale:.89,facing:sign,
+    actions:[{action:'idle',at:0},{action:'walk',at:.24},{action:'idle',at:.9}]});
+  stage(s,'door',at(620),1095,3.04,{instance:'threshold',state:'closed',stateTo:'open',stateAt:.1,stateDur:.14});
+  s.pass={who,yielder:yielder.id,door:'threshold',direction:sign===1?'right':'left'};
+  s.camera={from:{x:540,y:1080,zoom:.95},to:{x:540,y:1080,zoom:.95}};
+  const cargo=mem.cargo;
+  if(cargo&&!cargo.placed&&mem.items[cargo.id]){
+    const c=cargo.owner==='guest'?guest:ch;
+    hold(c,cargo.id,cargo.grip,mem.items[cargo.id].scale,{item:cargo.id});
+    cargo.x=c.xTo;
+  }
+  // Later frontal inserts use ordered screen slots, never actor IDs.
+  mem.left=Math.min(ch.xTo,guest.xTo);mem.right=Math.max(ch.xTo,guest.xTo);
+  label(s,'After you');
+}
+
 export function planScript(lines){
   const corpus=lines.join(' ').toLowerCase();
   const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
-  const mem={items:{},states:{},item:null,book:false,closed:false,phone:null,duo:false,door:false,left:230,right:850};
+  const mem={stored:{},items:{},states:{},item:null,book:false,closed:false,phone:null,duo:false,door:false,left:230,right:850};
   const characters={host:{look:{hair:'spiky',shirt:'blue'}}};
   const scenes=lines.map((narration,i)=>{
     const t=narration.toLowerCase();
@@ -658,6 +753,50 @@ export function planScript(lines){
     const handles=portable.includes(id)&&(motion.test(t)||put.test(t)||previous&&!speaking)||
       id==='phone'&&(put.test(t)||motion.test(t)||/\b(check\w*|off|read\w*)\b/.test(t));
     const putting=physical&&kind;
+    const through=mem.door&&mem.duo&&!stop.test(t)&&!/\b(both|together|they)\b/.test(t)&&
+      /\b(through|across the threshold|enters?)\b/.test(t)&&
+      /\b(walk\w*|pass\w*|step\w*|go(?:es)?|let[s]?|enter\w*|cross\w*)\b/.test(t);
+    if(through){
+      const yieldFirst=/\b(let[s]?|aside|yield\w*|make[s]? way)\b/.test(t);
+      const who=yieldFirst?(owner==='guest'?'host':'guest'):owner;
+      crossDoor(s,ch,mem,t,who);
+      mem.binActive=false;mem.shape=null;
+      return s;
+    }
+    // Only an actual take can move an item out of a known container.
+    // An ambiguous or contradictory instruction leaves it where it was.
+    const wantsOut=fromBin.test(t);
+    const target=small??(wantsOut?mem.binItem:id);
+    const bin=mem.stored[target];
+    if(bin){
+      const wrong=bin.id==='box'?/\b(bag|tote)\b/.test(t):/\b(box|crate|carton)\b/.test(t);
+      if(!stop.test(t)&&!wrong&&!putting&&(giving||wantsOut||liftOff.test(t))){
+        takeStored(s,ch,mem,target,owner,giving);
+        if(!wantsOut)review(s,'Check the inferred retrieval before handling the stored object.');
+        mem.binActive=false;
+      }else{
+        ch.actions=[{action:'idle',at:0}];
+        track(mem,stage(s,bin.id,bin.x,bin.y,bin.scale),bin.item,mem.states[bin.item]);
+        mem.bin=bin;mem.binItem=target;mem.binActive=true;
+        review(s,'Object remains stored. Check the container and the intended action.');
+      }
+      mem.shape=null;
+      return s;
+    }
+    if(previous?.placed&&previous.table&&['key','coffee'].includes(id)&&!physical&&
+        !liftOff.test(t)&&!put.test(t)&&reaction.test(t)){
+      closeShot(s,ch,mem,owner,previous.landing.x);
+      ch.actions=[{action:'think',at:0}];
+      s.props.push({...previous.table},{...previous.landing,...(mem.items[id]?{item:id,flip:mem.items[id].flip}:{})});
+      mem.item=id;
+      return s;
+    }
+    if(!physical&&!stop.test(t)&&liftOff.test(t)&&['key','coffee'].includes(id)&&
+       (!mem.items[id]||previous?.placed&&previous.table)){
+      takeTable(s,ch,mem,id,owner,t,previous);
+      mem.binActive=false;mem.shape=null;
+      return s;
+    }
     if(!physical&&continueContainer(s,ch,t,mem,owner)){
       mem.shape=null;
       mem.binActive=true;
@@ -721,6 +860,7 @@ export function planScript(lines){
       // Build a left-facing insert by reflecting the whole composition,
       // including reach targets. Keep the active actor first for the editor.
       ch.x=previous&&(!previous.placed||resting)?(right?1080-mem.right:mem.left):245;
+      if(putting)ch.x=437;
       if(ch.xTo)ch.xTo=355;
       const reply=/\b(other|guest|partner|friend)\b/.test(t)&&['wave','point','explain','bow'].includes(gesture);
       s.characters.push(actor('guest',875,-1,reply?gesture:'idle','thinking'));
@@ -776,13 +916,13 @@ export function planScript(lines){
       return s;
     }
     if(carrying&&(!carrying.until||carrying.release)){
-      if(carrying.id==='coffee'&&previous&&mem.items.coffee){
-        carrying.item='coffee';
-        carrying.scale=mem.items.coffee.scale;
-        carrying.grip=previous.grip;
+      if(['coffee','key'].includes(carrying.id)&&mem.items[carrying.id]){
+        carrying.item=carrying.id;
+        carrying.scale=mem.items[carrying.id].scale;
+        carrying.grip=previous?.grip??carrying.grip;
         if(carrying.release){
           const table=s.props.find(p=>p.id==='side-table');
-          if(table)carrying.release=tableTarget(table,'coffee',carrying.scale);
+          if(table)carrying.release=tableTarget(table,carrying.id,carrying.scale);
           for(const r of ch.reach??[])r.limb=carrying.grip;
         }
       }
@@ -790,7 +930,7 @@ export function planScript(lines){
         mem.items[carrying.id]??={prop:carrying.id,scale:carrying.scale,flip:false};
         carrying.item=carrying.id;
         carrying.scale=mem.items[carrying.id].scale;
-        if(previous?.grip)carrying.grip=previous.grip;
+        if(previous?.grip)carrying.grip=previous?.grip??carrying.grip;
       }
       mem.cargo={id:carrying.id,grip:carrying.grip,owner:ch.id,placed:!!carrying.until,x:ch.xTo??ch.x,
         landing:carrying.release?{id:carrying.id,x:carrying.release.x,y:carrying.release.y,scale:carrying.release.scale,flip:ch.facing<0}:null,table:s.props.find(p=>p.id==='side-table')};
@@ -805,5 +945,34 @@ export function planScript(lines){
     mem.item=id;
     return s;
   });
+  // Match the approach side across an entrance cut. Reflect only a
+  // standalone first pickup and the preceding static two-person setup.
+  for(const [i,scene] of scenes.entries()){
+    if(!scene.pass||i===0)continue;
+    const prior=scenes[i-1], active=prior.characters[0];
+    const h=active.holds?.find(o=>o.pickup&&!o.release);
+    if(!h||active.id!==scene.pass.who||active.xTo!=null||
+       !scene.characters.find(c=>c.id===active.id)?.holds?.some(o=>o.item===h.item)||
+       (active.x<540)===(scene.pass.direction==='right'))continue;
+    if(scenes.slice(0,i-1).some(s=>s.characters.some(c=>c.holds?.some(o=>o.item===h.item))))continue;
+    const setup=scenes[i-2];
+    const shots=[prior];
+    if(setup?.characters.length===2&&setup.props.every(p=>p.id==='door')&&
+       setup.characters.every(c=>!c.holds&&!c.xTo&&!c.gaze&&!c.reach)&&!setup.diagram)shots.push(setup);
+    for(const shot of shots){
+      for(const c of shot.characters){
+        c.x=1080-c.x;c.facing*=-1;
+        for(const r of c.reach??[])r.x=1080-r.x;
+      }
+      for(const p of shot.props)p.x=1080-p.x;
+    }
+    h.pickup.x=1080-h.pickup.x;
+  }
+  for(const s of scenes){
+    // Keep tracked containers on a supporting surface across all cuts.
+    if(s.props.some(p=>p.item?.startsWith('container'))){
+      stage(s,'side-table',540,1423,1.06);
+    }
+  }
   return check({version:1,title:lines[0].slice(0,66),characters,...(Object.keys(mem.items).length?{items:mem.items}:{}),scenes});
 }

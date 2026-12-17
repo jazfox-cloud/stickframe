@@ -3,7 +3,9 @@ import { qaStoryboard } from '../src/qa.mjs';
 
 export const seated=['sit-read','sit-phone','sit-alert','scan'];
 export const states=PROP_STATES;
-export const linked=p=>!!((p?.item&&(p.release||p.x!=null))||p?.transfer||p?.fromTransfer||p?.release?.into);
+export const linked=p=>!!((p?.item&&(p.release||p.x!=null))||p?.pickup||p?.retrieve||p?.transfer||p?.fromTransfer||p?.release?.into);
+export const linkedMotion=s=>!!s.pass||s.characters.some(c=>c.holds?.some(h=>
+  h.pickup||h.retrieve||h.transfer||h.fromTransfer||h.release?.into));
 const furniture=['door','chair','side-table'];
 const host=s=>s.characters?.[0];
 // Read the original two-layer handoff, but write only the continuous format.
@@ -26,7 +28,7 @@ export function settings(s,index=0){
 export function changePose(s,action){
   const ch=host(s);
   if(!ch)throw Error('This scene has no actor.');
-  if(s.characters.some(c=>c.holds?.some(h=>h.transfer||h.fromTransfer||h.release?.into)))
+  if(linkedMotion(s))
     throw Error('Change the script to restage the handoff.');
   const wasSeated=seated.includes(ch.actions?.[0].action);
   ch.actions=[{at:0,action}];
