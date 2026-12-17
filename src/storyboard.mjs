@@ -44,7 +44,7 @@ import { ACTION_IDS, EXPRESSIONS } from './rig.mjs';
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'erase'];
 export const SFX_TYPES = ['pop', 'whoosh', 'ding', 'success', 'click', 'boing'];
 export const REACH_LIMBS = ['handR', 'handL', 'footR', 'footL'];
-export const CAMERA_SHOTS = ['wide', 'medium', 'close-up', 'face', 'thought'];
+export const CAMERA_SHOTS = ['wide', 'medium', 'close-up', 'face', 'thought', 'prop-closeup', 'two-medium'];
 export const HAIR_STYLES = ['none', 'cap', 'bun', 'spiky', 'mohawk'];
 export const SHIRT_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'brown'];
 // Prop state variants (DSL contract; library.mjs draws exactly these).
@@ -258,6 +258,39 @@ export function validateStoryboard(sb, catalogs) {
       err(`${at}.text.content must be a string, got ${typeName(sc.text.content)}`);
     if (sc.camera !== undefined && sc.camera !== null && !isPlainObject(sc.camera))
       err(`${at}.camera must be an object, got ${typeName(sc.camera)}`);
+    if (isPlainObject(sc.camera)) {
+      const SHOTS = ['wide','medium','close-up','face','thought','prop-closeup','two-medium'];
+      if (sc.camera.shot !== undefined && sc.camera.shot !== null && !SHOTS.includes(sc.camera.shot))
+        err(`${at}.camera.shot "${sc.camera.shot}" not in ${SHOTS}`);
+      if (sc.camera.focus !== undefined && sc.camera.focus !== null) {
+        if (!Array.isArray(sc.camera.focus)) err(`${at}.camera.focus must be an array of {at,x,y} keyframes`);
+        else for (const k of sc.camera.focus)
+          if (!isPlainObject(k) || ![k.at,k.x,k.y].every(v => typeof v === 'number' && Number.isFinite(v)))
+            err(`${at}.camera.focus keyframes need finite {at,x,y}`);
+      }
+    }
+    if (sc.process !== undefined && sc.process !== null) {
+      const pr = sc.process;
+      if (!isPlainObject(pr)) err(`${at}.process must be an object {type:'pour'|'linkage', at, dur, ...}`);
+      else {
+        if (!['pour','linkage'].includes(pr.type))
+          err(`${at}.process.type "${pr.type}" must be pour|linkage`);
+        const pAt = pr.at ?? 0, pDur = pr.dur ?? 0.4;
+        if (!(typeof pAt === 'number' && pAt >= 0 && pAt < 1)) err(`${at}.process.at must be in [0,1)`);
+        if (!(typeof pDur === 'number' && pDur > 0 && pDur <= 1)) err(`${at}.process.dur must be in (0,1]`);
+        if (typeof pAt === 'number' && typeof pDur === 'number' && pAt + pDur > 1.0001)
+          err(`${at}.process at+dur=${pAt + pDur} exceeds the scene`);
+        for (const f of ['tilt','sourceLevel','startLevel','endLevel'])
+          if (pr[f] !== undefined && !(typeof pr[f] === 'number' && pr[f] >= 0 && pr[f] <= 1.2))
+            err(`${at}.process.${f} must be a number in [0,1.2] (qualitative level, not a statistic)`);
+        if (pr.type === 'pour') {
+          if (!pr.sourceItem && !pr.source) err(`${at}.process pour needs sourceItem (held item) or source (prop identity)`);
+          if (!pr.receiver) err(`${at}.process pour needs receiver (staged prop identity)`);
+        }
+        if (pr.type === 'linkage' && !pr.prop)
+          err(`${at}.process linkage needs prop (staged mechanism identity)`);
+      }
+    }
     for (const field of ['props', 'characters', 'sfx']) {
       if (sc[field] !== undefined && !Array.isArray(sc[field]))
         err(`${at}.${field} must be an array, got ${typeName(sc[field])}`);
@@ -385,6 +418,14 @@ export function validateStoryboard(sb, catalogs) {
           err(`${what} grip "${h.grip}" must be both|handR|handL`);
         scaleField(`${what} scale`, h.scale, 3);
         checkGripOffset(what, h.gripOffset);
+        if (h.contact !== undefined && typeof h.contact !== 'boolean')
+          err(`${what} contact must be a boolean (derive hand/prop geometry from the prop grip point)`);
+        if (h.gripPoint !== undefined && h.gripPoint !== null) {
+          if (!isPlainObject(h.gripPoint)) err(`${what} gripPoint must be an object {x, y, bottom?} in prop-local px`);
+          else for (const f of ['x','y','bottom'])
+            if (h.gripPoint[f] !== undefined && (!isNum(h.gripPoint[f]) || Math.abs(h.gripPoint[f]) > 220))
+              err(`${what} gripPoint.${f} must be a finite number within prop-local bounds, got ${JSON.stringify(h.gripPoint[f])}`);
+        }
         checkPropState(what, h.id, h, atF, untilF ?? 1.0001);
         if (h.instance !== undefined && h.instance !== null && typeof h.instance !== 'string')
           err(`${what} instance must be a string id distinguishing same-type items`);
@@ -921,7 +962,10 @@ export function normalizeStoryboard(sb) {
         follow: sc.camera?.follow ?? null,
         shot: sc.camera?.shot ?? null,
         shotFrom: sc.camera?.shotFrom ?? null,
+        focus: sc.camera?.focus ?? null,
       },
+      process: sc.process ? { at: 0.2, dur: 0.45, tilt: 0.7,
+        sourceLevel: 1, startLevel: 0, ...sc.process } : null,
       sfx: sc.sfx ?? [],
       pass: sc.pass ? { who: sc.pass.who, yielder: sc.pass.yielder,
         door: sc.pass.door, direction: sc.pass.direction } : null,
@@ -970,6 +1014,8 @@ export function normalizeStoryboard(sb) {
             state: f.state, stateTo: h.stateTo ?? null,
             stateAt: h.stateAt ?? null, stateDur: h.stateDur ?? null,
             gripOffset: h.gripOffset ?? null,
+            contact: h.contact ?? false,
+            gripPoint: h.gripPoint ?? null,
             transfer: h.transfer ? { to: h.transfer.to, at: h.transfer.at,
               dur: h.transfer.dur ?? 0.18 } : null,
             fromTransfer: h.fromTransfer ?? false,

@@ -831,7 +831,7 @@ await ok('round3 A: same-scene pickup frame-checked at 24 and 30 fps (key + mug)
   for (const fps of [24, 30]) {
     const qa = qaStoryboard(norm, { applyFixes: true, fps });
     assert.equal(qa.pass, true, `fps ${fps}: ` + qa.checks.flatMap(c => c.failures.map(f => f.detail)).join('; '));
-    assert.equal(qa.checks.length, 15);
+    assert.equal(qa.checks.length, 18); // round4: +contact/process/camera-occlusion
   }
   // contact -> settle: exactly one visible instance, continuous
   // position, resting before contact, released at the new landing.
@@ -1014,5 +1014,99 @@ await ok('tracked contents are visible only as the real item inside the open rim
     assert.equal(pixels(s,.96),pixels(empty,.96));
   }
 });
+
+// ---------------------------------------------------------- round 4
+const round4 = name => JSON.parse(readFileSync(
+  path.join(ROOT, 'samples/round4/storyboard-' + name + '.json'), 'utf8'));
+const qaFailures = (sb, id, fps = 30) =>
+  qaStoryboard(normalizeStoryboard(sb), { applyFixes: true, fps })
+    .checks.find(c => c.id === id).failures;
+
+await ok('round4 A: contact grip precision key/mug/phone, two facings, 24/30fps', async () => {
+  const sb = round4('contact');
+  validateStoryboard(sb, CATALOGS);
+  for (const fps of [24, 30]) {
+    const qa = qaStoryboard(normalizeStoryboard(sb), { applyFixes: true, fps });
+    assert.equal(qa.pass, true, qa.checks.flatMap(c => c.failures.map(f => f.detail)).join('; '));
+    const contact = qa.metrics.filter(m => m.kind === 'contact');
+    assert.equal(contact.length, 3);
+    for (const m of contact) {
+      assert.ok(m.maxContactErrPx <= 15, `${m.identity} contact err ${m.maxContactErrPx}`);
+      assert.ok(m.maxHeldErrPx <= 20, `${m.identity} held err ${m.maxHeldErrPx}`);
+    }
+  }
+});
+
+await ok('round4 A negatives: too far, wrong offset, floating, early release, occupied hand', async () => {
+  const sb = round4('contact');
+  const far = structuredClone(sb);
+  far.scenes[0].characters[0].holds[0].pickup.x = 980;
+  far.scenes[0].characters[0].holds[0].release.x = 980;
+  assert.ok(qaFailures(far, 'contact').some(f => /out of reach|from grip point/.test(f.detail)),
+    'far pickup must fail contact');
+  const wrongOff = structuredClone(sb);
+  wrongOff.scenes[0].characters[0].holds[0].gripOffset = { dx: 10, dy: -80 };
+  assert.ok(qaFailures(wrongOff, 'contact').some(f => /gripOffset/.test(f.detail)));
+  const floating = structuredClone(sb);
+  floating.scenes[0].characters[0].holds[0].pickup.y -= 70;
+  assert.ok(qaFailures(floating, 'contact').some(f => /floating|above/.test(f.detail)));
+  const early = structuredClone(sb);
+  early.scenes[0].characters[0].holds[0].until = 0.45;
+  assert.ok(qaFailures(early, 'contact').some(f => /early release/.test(f.detail)) ||
+    (() => { try { validateStoryboard(early, CATALOGS); return false; } catch { return true; } })());
+  const occupied = structuredClone(sb);
+  occupied.scenes[0].characters[0].holds.push(
+    { item: 'phone1', at: 0.2, until: 0.8, grip: 'handR', contact: true });
+  assert.throws(() => validateStoryboard(occupied, CATALOGS), /hand|occupied|both|conflict/i);
+});
+
+await ok('round4 B: pour earns level (can->soil, cup->cup), linkage clamp/decelerate/release', async () => {
+  const sb = round4('process');
+  validateStoryboard(sb, CATALOGS);
+  const qa = qaStoryboard(normalizeStoryboard(sb), { applyFixes: true });
+  assert.equal(qa.pass, true, qa.checks.flatMap(c => c.failures.map(f => f.detail)).join('; '));
+  const pours = qa.metrics.filter(m => m.kind === 'pour');
+  assert.equal(pours.length, 2);
+  for (const m of pours) { assert.equal(m.aligned, true); assert.ok(m.endLevel > 0.6); }
+  const links = qa.metrics.filter(m => m.kind === 'linkage');
+  assert.equal(links.length, 2);
+  for (const m of links) {
+    assert.ok(m.clampMax > 0.85 && m.clampEnd < 0.15 && m.spinSpeedMid < 4.2);
+  }
+});
+
+await ok('round4 B negatives: empty source, no tilt, misaligned receiver cannot claim result', async () => {
+  const sb = round4('process');
+  for (const mutate of [
+    b => { b.scenes[0].process.sourceLevel = 0; b.scenes[0].process.endLevel = 0.8; },
+    b => { b.scenes[0].process.tilt = 0; b.scenes[0].process.endLevel = 0.8; },
+    b => { b.scenes[0].props[1].x = 300; b.scenes[0].props[0].x = 300;
+           b.scenes[0].process.endLevel = 0.8; },
+  ]) {
+    const bad = structuredClone(sb); mutate(bad);
+    assert.ok(qaFailures(bad, 'process').some(f => /endLevel|earned/.test(f.detail)),
+      'unearned pour result must fail');
+  }
+});
+
+await ok('round4 C: prop close-up, two-medium handoff, wide cut-back occlusion measured', async () => {
+  const sb = round4('camera');
+  validateStoryboard(sb, CATALOGS);
+  for (const fps of [24, 30]) {
+    const qa = qaStoryboard(normalizeStoryboard(sb), { applyFixes: true, fps });
+    assert.equal(qa.pass, true, qa.checks.flatMap(c => c.failures.map(f => f.detail)).join('; '));
+    const occ = qa.metrics.filter(m => m.kind === 'camera-occlusion');
+    assert.equal(occ.length, 3);
+    for (const m of occ) assert.ok(m.longestFullOcclusionSec <= 0.3);
+  }
+  const dup = structuredClone(sb);
+  dup.scenes[1].props.push({ id: 'key', instance: 'key2', x: 200, y: 700, scale: 0.5 });
+  assert.ok(qaFailures(dup, 'camera-occlusion').some(f => /second "key"/.test(f.detail)));
+  const covered = structuredClone(sb);
+  covered.scenes[1].props.push({ id: 'door', instance: 'doorX', x: 540, y: 1120, scale: 2.2, behind: false });
+  assert.ok(qaFailures(covered, 'camera-occlusion').length > 0,
+    'front door covering handoff prop must fail');
+});
+
 
 console.log(`\n${passed} tests passed`);

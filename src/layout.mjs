@@ -102,6 +102,24 @@ export function propPosAt(p, frac) {
 // coordinates lerp by eased frac; follow then pulls cam.x 88% toward the
 // clamped character x. Behavior identical to the renderer's original
 // inline computation — renderer.mjs now calls this.
+// Authored focus track for prop-closeup: smooth travel between
+// {at,x,y} keyframes (world design px). Null when absent.
+export function focusAt(camera, frac) {
+  const track = camera?.focus;
+  if (!Array.isArray(track) || !track.length) return null;
+  const sorted = [...track].sort((a, b) => a.at - b.at);
+  if (frac <= sorted[0].at) return { x: sorted[0].x, y: sorted[0].y };
+  for (let i = 1; i < sorted.length; i++) {
+    if (frac <= sorted[i].at) {
+      const a = sorted[i - 1], b = sorted[i];
+      const f = easeInOut(clamp((frac - a.at) / Math.max(0.01, b.at - a.at), 0, 1));
+      return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f) };
+    }
+  }
+  const last = sorted[sorted.length - 1];
+  return { x: last.x, y: last.y };
+}
+
 export function cameraAt(prep, frac) {
   const scene = prep.scene;
   let from = { x: 540, y: 960, zoom: 1, ...(scene.camera?.from ?? {}) };
@@ -110,8 +128,19 @@ export function cameraAt(prep, frac) {
     const fc = prep.chars.find((c) => c.id === (scene.camera.follow ?? prep.chars[0]?.id));
     const fx = fc ? charXAt(fc, frac) : 540;
     const headY = GROUND_Y - 560 * (fc?.scale ?? 1);
+    const focus = focusAt(scene.camera, frac);
+    const other = prep.chars.find((c) => c.id !== fc?.id);
+    const midX = other ? (fx + charXAt(other, frac)) / 2 : fx;
     const shots = {
       'wide': { x: 540, y: 980, zoom: 0.92 },
+      // Round 4 C: reusable framings. prop-closeup follows an authored
+      // focus track (contact point / prop centre keyframes, generic
+      // {at,x,y} list) so QA and renderer share identical geometry;
+      // two-medium frames both characters; wide is the cut-back.
+      'prop-closeup': focus
+        ? { x: clamp(focus.x, 200, 880), y: clamp(focus.y, 420, 1400), zoom: 1.55 }
+        : { x: clamp(fx, 360, 720), y: headY + 235, zoom: 1.85 },
+      'two-medium': { x: clamp(midX, 380, 700), y: 1010, zoom: 1.12 },
       'medium': { x: clamp(fx, 400, 680), y: 1010, zoom: 1.18 },
       'close-up': { x: clamp(fx, 360, 720), y: headY + 235, zoom: 1.85 },
       'face': { x: clamp(fx, 330, 750), y: headY + 60, zoom: 2.15 },
@@ -164,8 +193,55 @@ export const PROP_EXTENTS = {
   'open-book': { hx: 112, hy: 84 },
   'side-table': { hx: 92, hy: 92 },
   'tote-bag': { hx: 84, hy: 96 },
+  'watering-can': { hx: 104, hy: 84 },
+  'cup': { hx: 62, hy: 80 },
+  'brake-wheel': { hx: 96, hy: 96 },
+  'vise': { hx: 96, hy: 80 },
 };
 const DEFAULT_EXTENT = { hx: 100, hy: 100 };
+
+// Round 4 A: reusable grip points in prop-local px (where fingers
+// actually close: key bow, mug sleeve, phone lower body, can handle,
+// cup wall) plus the local bottom that must meet a support surface.
+// Derived from the procedural drawings in library.mjs. Unknown props
+// fall back to centre grip / extent bottom.
+export const PROP_GRIPS = {
+  'key': { x: -48, y: -30, bottom: 78 },
+  'coffee': { x: 0, y: 25, bottom: 82 },
+  'phone': { x: 0, y: 34, bottom: 92 },
+  'book': { x: -40, y: 10, bottom: 88 },
+  'open-book': { x: 0, y: 40, bottom: 72 },
+  'laptop': { x: 0, y: 58, bottom: 88 },
+  'box': { x: 0, y: 10, bottom: 82 },
+  'tote-bag': { x: 0, y: -52, bottom: 96 },
+  'coins': { x: 0, y: 20, bottom: 91 },
+  'watering-can': { x: -52, y: -6, bottom: 74 },
+  'cup': { x: 0, y: 16, bottom: 78 },
+  'plant': { x: 0, y: 52, bottom: 96 },
+  'umbrella': { x: 20, y: 72, bottom: 92 },
+  'dumbbell': { x: 0, y: 0, bottom: 52 },
+};
+export function gripLocal(propId, override = null) {
+  const base = PROP_GRIPS[propId] ??
+    { x: 0, y: 0, bottom: (PROP_EXTENTS[propId] ?? DEFAULT_EXTENT).hy };
+  return override ? { ...base, ...override } : base;
+}
+// World grip point of a prop centred at (x,y) drawn at scale/flip.
+export function gripPointAt(propId, x, y, scale, flip = false, override = null) {
+  const g = gripLocal(propId, override);
+  return { x: x + (flip ? -g.x : g.x) * scale, y: y + g.y * scale };
+}
+export function propBottomAt(propId, y, scale, override = null) {
+  return y + gripLocal(propId, override).bottom * scale;
+}
+// Support surfaces: local top edge a resting prop bottom must meet.
+// side-table top slab spans local y -78..-54.
+export const SURFACE_TOPS = { 'side-table': -78, 'chair': 18 };
+export function surfaceTopY(surfaceProp, pos) {
+  const top = SURFACE_TOPS[surfaceProp.id];
+  if (top === undefined) return null;
+  return pos.y + top * (surfaceProp.scale ?? 1);
+}
 
 // ---------- thought-bubble trail ----------
 // Cloud center / radii in diagram-local coords (drawDiagram translates
