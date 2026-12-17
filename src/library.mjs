@@ -1340,7 +1340,22 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
         ctx.lineWidth=9;ctx.strokeStyle=theme.ink;
         L(-30,0,30,0,21);PA([[6,-22],[30,0],[6,22]],22);ctx.restore();
       };
-      if(['fill','drain','float-up','float-down'].includes(mode)){
+      if(mode==='rotate'){
+        const sign=el.reverse?-1:1;
+        ctx.save();ctx.rotate(el.angle??0);
+        BL(0,0,124,124,theme.fillProps?P.blue:theme.bg,71);
+        BL(0,0,103,103,theme.bg,72);
+        for(let k=0;k<6;k++){
+          ctx.rotate(Math.PI/3);
+          L(0,0,102,0,73+k);
+        }
+        BL(0,0,22,22,P.orange,80);
+        BL(0,-111,15,15,P.yellow,81);
+        ctx.restore();
+        if(el.turning){
+          arrow(188*sign,0,0,1);arrow(-188*sign,0,0,-1);
+        }
+      }else if(['fill','drain','float-up','float-down'].includes(mode)){
         const up=mode==='fill'||mode==='float-up';
         const level=el.levelPose==='low'?0:el.levelPose==='high'?1:up?f:1-f;
         const y=lerp(74,-60,level);
@@ -1642,7 +1657,7 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
       const boxW = (620 - gap * (n - 1)) / n;
       const boxH = 190;
       data.forEach((d, i) => {
-        const p = itemProg(progress, i, n);
+        const p = el.flow ? 1 : itemProg(progress, i, n);
         if (p <= 0) return;
         const bx = -310 + i * (boxW + gap);
         const pop = easeOut(clamp(p * 1.5, 0, 1));
@@ -1657,12 +1672,18 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
         ctx.globalAlpha = 1;
         // arrow to next box
         if (i < n - 1) {
-          const ap = clamp(itemProg(progress, i + 1, n) * 1.8, 0, 1);
+          if(el.flow==='blocked'){
+            ctx.strokeStyle=theme.ink;ctx.lineWidth=12;
+            L(-16,-18,16,18,39);L(-16,18,16,-18,40);ctx.lineWidth=8;
+            return;
+          }
+          const ap = el.flow ? 1 : clamp(itemProg(progress, i + 1, n) * 1.8, 0, 1);
           if (ap > 0) {
             const ax0 = bx + boxW + 8, ax1 = bx + boxW + gap - 8;
             const axEnd = lerp(ax0, ax1, easeOut(ap));
             ctx.strokeStyle = P.accent; ctx.lineWidth = 11;
             L(ax0, 0, axEnd, 0, 30 + i);
+            if(el.flow)BL(lerp(ax0,ax1,(t*(el.flow==='slow' ? .48 : 1.55))%1),0,8,8,P.yellow,38);
             if (ap > 0.75) {
               PA([[ax1, 0], [ax1 - 24, -17]], 40 + i);
               PA([[ax1, 0], [ax1 - 24, 17]], 50 + i);

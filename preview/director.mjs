@@ -11,7 +11,7 @@ const host=s=>s.characters?.[0];
 // Read the original two-layer handoff, but write only the continuous format.
 const landing=(s,h)=>h.release??s.props?.find(p=>(p.instance??p.id)===(h.instance??h.id)&&p.id===h.id&&h.until!=null&&p.appearAt===h.until);
 export function tableTarget(table,id,scale){
-  const bottom=({phone:92,coffee:82,box:82})[id]??86;
+  const bottom=({phone:92,coffee:82,box:82,key:78})[id]??86;
   return {x:table.x,y:Math.round(table.y-78*(table.scale??1)-bottom*scale),scale,surface:'side-table'};
 }
 export function slots(s){

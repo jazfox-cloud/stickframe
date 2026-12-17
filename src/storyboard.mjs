@@ -237,9 +237,16 @@ export function validateStoryboard(sb, catalogs) {
     const diagram = isPlainObject(sc.diagram) ? sc.diagram : null;
     if (diagram && catalogs && !catalogs.diagrams.includes(diagram.type))
       err(`${at}.diagram.type "${diagram.type}" unknown (have: ${catalogs.diagrams.join(', ')})`);
-    if (diagram?.type === 'change' && (!['extend','shrink','closer','apart','rise','fall','compress','compressed','release','rest','fill','drain','float-up','float-down'].includes(diagram.change) ||
+    if (diagram?.type === 'change' && (!['extend','shrink','closer','apart','rise','fall','compress','compressed','release','rest','fill','drain','float-up','float-down','rotate'].includes(diagram.change) ||
         diagram.qualitative !== true || diagram.items?.length))
       err(at + '.diagram.change requires a known qualitative direction without data');
+    if (diagram?.change==='rotate' && (diagram.type!=='change' ||
+        !['start','steady','faster','slower','stop','still'].includes(diagram.spin) ||
+        typeof diagram.reverse!=='boolean'))
+      err(at + '.diagram.rotate requires a direction and spin mode');
+    if (diagram?.flow != null && (diagram.type!=='arrow-flow' || diagram.items?.length!==2 ||
+        !['moving','slow','blocked'].includes(diagram.flow)))
+      err(at + '.diagram.flow requires two endpoints and a known flow mode');
     if (diagram?.items !== undefined && !Array.isArray(diagram.items))
       err(`${at}.diagram.items must be an array, got ${typeName(diagram.items)}`);
     if (sc.text !== undefined && sc.text !== null && !isPlainObject(sc.text))

@@ -9,6 +9,14 @@ import { cameraAt, computeLayout, charXAt } from './layout.mjs';
 import { DEFAULT_RELEASE_DUR, DEFAULT_PICKUP_DUR, DEFAULT_RETRIEVE_DUR, DEFAULT_STATE_DUR, TWO_HAND_PROPS } from './storyboard.mjs';
 export const TRANSITION_SEC = 0.45;
 
+// Keep the rotor phase through cuts without colliding with a cast ID.
+const spinEnd = Symbol('rotor');
+export function rotationAt(spin,t) {
+  const dt=Math.min(t,spin.ramp);
+  const {v0,v1,ramp}=spin;
+  return spin.angle + v0*dt + (v1-v0)*dt*dt/(2*ramp) + v1*Math.max(t-ramp,0);
+}
+
 // Precompute per-scene data the renderer needs repeatedly:
 // action tracks in seconds, end poses for cross-scene continuity.
 export function prepareScene(scene, sceneDur, prevEndPoses = {}) {
@@ -21,7 +29,16 @@ export function prepareScene(scene, sceneDur, prevEndPoses = {}) {
   // A decorative prop must not become a second copy of the story object.
   const occupied = new Set((scene.props ?? []).map(p => p.id));
   for (const c of chars) for (const h of holdEntriesOf(c)) occupied.add(h.id);
-  return { scene, sceneDur, chars, endPoses, occupied };
+  let spin;
+  if(scene.diagram?.change==='rotate'){
+    const prior=prevEndPoses[spinEnd],{reverse,spin:mode}=scene.diagram;
+    const [a,b]=({start:[0,3],steady:[3,3],faster:[2,5],slower:[5,2],stop:[2,0],still:[0,0]})[mode];
+    const direction=reverse?-1:1, v1=b*direction;
+    const v0=mode==='still'||mode==='start'?0:prior?.speed??a*direction;
+    spin={angle:prior?.angle??0,v0,v1,ramp:Math.min(1.25,sceneDur*.8)};
+    endPoses[spinEnd]={angle:rotationAt(spin,sceneDur),speed:v1};
+  }
+  return { scene, sceneDur, chars, endPoses, occupied, spin };
 }
 
 function expressionAt(ch, frac) {
@@ -348,6 +365,10 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
       y: scene.diagram.y + (layout.diagram?.dy ?? 0),
     };
     if (layout.bubble) el._anchor = layout.bubble.anchorWorld;
+    if(prep.spin){
+      el.angle=rotationAt(prep.spin,t);
+      el.turning=t<prep.spin.ramp?!!(prep.spin.v0||prep.spin.v1):!!prep.spin.v1;
+    }
     drawDiagram(ctx, el, theme, progress, t, frameSeed);
   }
 

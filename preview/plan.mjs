@@ -51,7 +51,7 @@ const partner=/^(?:(?:then|now|next|finally)[, ]+)?(?:(?:my|your|a|an|the) )?(?:
 const portable=['box','coffee','key','battery','dumbbell','umbrella','plant'];
 const motion=/\b(lift\w*|carry|carrying|carries|take[sn]?|pick\w* up|holds?|holding|grab\w*|bring\w*|rais\w*)\b/;
 const put=/\b(put\w*|slip\w*|tuck\w*|leave[sd]?|left|set[st]?|place[sd]?|placing|lay[sd]?|drop\w*)\b.{0,38}\b(down|on|away|aside|outside|back|behind|into|in|by|beside)\b/;
-const stop=/\b(ignore\w*|avoid\w*|never|do not|don['’]t|without|resist\w*|instead of|no more|skip\w*|refrain)\b/;
+const stop=/\b(ignore\w*|avoid\w*|never|do(?:es)? not|did not|will not|cannot|doesn['’]t|didn['’]t|won['’]t|can['’]t|don['’]t|without|resist\w*|instead of|no more|skip\w*|refrain)\b/;
 const anaphor=/\b(it|its|them|this|that|again|another|same|back)\b/;
 
 function actor(id,x,facing,action,expression){
@@ -565,7 +565,7 @@ function continueHold(s,ch,t,mem,gesture,id){
   if(['handshake','clap','dance'].includes(gesture))return false;
   const named=smallItem(t);
   if(named?named!==cargo.id:explicitProp(t))return false;
-  const refused=stop.test(t)&&passVerb.test(t);
+  const refused=stop.test(t)&&(passVerb.test(t)||/\b(receiv\w*|accept\w*|takes?|put|drop|set|place)\b/.test(t));
   if(!refused&&(!reaction.test(t)||motion.test(t)||put.test(t)||/\b(switch|turn|off|buzz\w*|flash\w*|read|check|unlock\w*)\b/.test(t)))return false;
   if(id&&id!==cargo.id&&portable.includes(id))return false;
   ch.actions=[{action:'idle',at:0}];
@@ -618,7 +618,7 @@ function continueContainer(s,ch,t,mem,owner){
   return true;
 }
 
-const liftOff=/\b(pick(?:s|ed|ing)? (?:it |them )?up|lift(?:s|ed|ing)?|grab(?:s|bed|bing)?)\b/;
+const liftOff=/\b(pick(?:s|ed|ing)? (?:(?:it|them|(?:the |a |some |your )?(?:mug|cup|coins?|keys?)) )?up|lift(?:s|ed|ing)?|grab(?:s|bed|bing)?)\b/;
 const fromBin=/\b(retriev\w*|remov\w*|pull\w*|take[sn]?|taking|get[st]?)\b.{0,38}\b(out|from|back|bag|box|crate|tote)\b|\b(retriev\w*|remov\w*)\b/;
 function closeShot(s,ch,mem,owner,x){
   const right=mem.duo&&owner==='guest',dir=right?-1:1;
@@ -634,7 +634,7 @@ function takeTable(s,ch,mem,id,owner,t,prior){
   const table=prior?.table??{id:'side-table',x:540,y:1340,scale:1.3};
   s.props.push({...table});
   const target=tableTarget(table,id,scale);
-  if(id==='key')target.y+=Math.round(8*scale);
+
   const x=prior?.landing?.x??table.x+(down?(right?61:-61):0);
   const dir=closeShot(s,ch,mem,owner,x);
   const pickup={...target,x,y:prior?.landing?.y??target.y,at:.24,dur:.16};
@@ -712,13 +712,62 @@ function crossDoor(s,ch,mem,t,who){
   label(s,'After you');
 }
 
+// Resolve a two-name introduction once. Only rewrite the interpretation
+// string: spoken text, subtitles and scene edits retain the exact input.
+function namedPair(lines){
+  const cast=lines[0].match(/^([A-Z][a-z]{1,16}) and ([A-Z][a-z]{1,16}) (?:both |each )?(?:meet|wait|stand|sit|arrive|walk|work|talk|share|enter|greet|study|are)\b/);
+  if(!cast||cast[1]===cast[2])return;
+  const [a,b]=cast.slice(1);
+  if(![a,b].every(n=>lines.slice(1).some(l=>l.startsWith(n+' '))))return;
+  return t=>t.replace(new RegExp('\\b'+a+'\\b','g'),'you')
+    .replace(new RegExp('\\b'+b+'\\b','g'),'your partner');
+}
+
+const rotationObject=/\b(wheel|rotor|pinwheel|fan|turntable|spinning top|flywheel|disc|disk|turbine|propeller)\b/;
+function processShot(s,ch,t,last){
+  if(stop.test(t)||/\b(not|no|if|could|might|may|before|unless)\b|\?/.test(t))return false;
+  const prev=last?.change==='rotate';
+  const object=rotationObject.test(t);
+  const spin=/\b(rotat\w*|spin(?:s|ning)?|turn(?:s|ing)?|revolv\w*)\b/.test(t);
+  const moving=object||prev&&/\b(it|this|rotation|motion|speed|spinning|blades?|hub|rim)\b/.test(t);
+  if(moving&&(prev||spin)&&!/\b(turns? (?:off|on|into)|fan of|turns? (?:red|green|blue))\b/.test(t)){
+    const mode=/\b(remain\w*|stay\w*|is|sits?) (?:completely )?(?:still|motionless|stationary|stopped)\b/.test(t)?'still':
+      /\b(stops?|stopping|halt|to rest)\b/.test(t)?'stop':
+      /\b(slower|slows?|loses? speed|deceler\w*)\b/.test(t)?'slower':
+      /\b(faster|speeds? up|gains? speed|acceler\w*)\b/.test(t)?'faster':
+      /\b(begins?|starts?|resumes?)\b/.test(t)?'start':spin?'steady':null;
+    if(!mode)return false;
+    const reverse=/\b(counterclockwise|anticlockwise)\b/.test(t)?true:
+      /\bclockwise\b/.test(t)?false:prev&&last.reverse===true;
+    s.diagram={type:'change',change:'rotate',spin:mode,reverse,x:540,y:544,scale:1.26,qualitative:true};
+    label(s,({start:'Start',steady:'Rotation',faster:'Faster',slower:'Slower',stop:'Stop',still:'At rest'})[mode]);
+  }else if(last?.type==='arrow-flow'&&last.items?.length===2&&
+    /\b(flow|current|stream|signal|traffic|it)\b/.test(t)&&!/\b(from|into|toward|towards)\b/.test(t)){
+    const flow=/\b(stops?|blocked|blocks?|cuts? off|halts?|interrupted)\b/.test(t)?'blocked':
+      /\b(slows?|slower|weakens?|decreases?)\b/.test(t)?'slow':
+      /\b(resumes?|restarts?|flows? again|starts?|restored|unblocked|continues?)\b/.test(t)?'moving':null;
+    if(!flow)return false;
+    s.diagram={...last,flow};
+    label(s,flow==='blocked'?'Blocked':flow==='slow'?'Slower':'Flow');
+  }else return false;
+  s.background='plain';ch.x=444;
+  s.camera={from:{x:540,y:904,zoom:1},to:{x:540,y:900,zoom:1.035}};
+  ch.actions=[{at:0,action:'point'},{at:.56,action:'explain'}];
+  ch.gaze=[{at:0,x:.35,y:-.85}];
+  review(s,'Schematic only. Check the motion against the narration.');
+  return true;
+}
+
 export function planScript(lines){
+  const identify=namedPair(lines);
+  let lastDiagram;
   const corpus=lines.join(' ').toLowerCase();
   const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
   const mem={stored:{},items:{},states:{},item:null,book:false,closed:false,phone:null,duo:false,door:false,left:230,right:850};
   const characters={host:{look:{hair:'spiky',shirt:'blue'}}};
   const scenes=lines.map((narration,i)=>{
-    const t=narration.toLowerCase();
+    const t=(identify?identify(narration):narration).toLowerCase();
+    const priorDiagram=lastDiagram;lastDiagram=null;
     const lastLevel=mem.level;
     mem.level=null;
     if(pair.test(t)){
@@ -727,7 +776,9 @@ export function planScript(lines){
     }
     if(/\b(doorway|door|entrance|exit)\b/.test(t))mem.door=true;
     const kind=destination(t);
-    const giving=mem.duo&&passVerb.test(t)&&!stop.test(t)&&!put.test(t)&&
+    const receiving=/\b(receiv\w*|accept\w*|takes?)\b.*\bfrom (?:me|him|her|you|my|your|a|the)\b/.test(t)&&
+      !/\b(box|bag|tote|crate|table|desk|shelf)\b/.test(t);
+    const giving=mem.duo&&(passVerb.test(t)||receiving)&&!stop.test(t)&&!put.test(t)&&
       !/\b(shake hands|pass(?:es|ed)? (?:by|through|the time))\b/.test(t);
     const cup=/\b(mug|coffee|cup|tea|cocoa)\b/.test(t);
     const small=smallItem(t)??(cup?'coffee':anaphor.test(t)?mem.cargo?.id??mem.item:null);
@@ -737,17 +788,23 @@ export function planScript(lines){
       /\b(accept\w*|takes?|thank\w*)\b/.test(reply)&&!stop.test(reply)&&
       !/\b(no|decline\w*|refuse\w*|reject\w*|not)\b/.test(reply);
     const physical=small==='coffee'?(!kind&&(giving||accepted)):['key','coins','phone'].includes(small)&&!!(kind||giving);
-    const id=physical?small:resolve(t,mem);
+    const introduction=identify&&i===0;
+    const id=introduction?null:physical?small:resolve(t,mem);
     const previous=mem.cargo?.id===id?mem.cargo:null;
-    const owner=partner.test(t)?'guest':/^(?:you|i|we|one)\b/.test(t)?'host':previous?.owner||'host';
+    const subject=partner.test(t)?'guest':/^(?:you|i|we|one)\b/.test(t)?'host':previous?.owner||'host';
+    const owner=giving&&receiving?(subject==='host'?'guest':'host'):subject;
     const repeat=/\b(repeat\w*|say\w*|pronounce\w*)\b.*\b(name|word|phrase|answer|line)\b/.test(t);
-    const gesture=repeat?'explain':gestureRules.find(([re])=>re.test(t))?.[1];
+    const gesture=introduction&&/\b(meet|greet)\b/.test(t)?'wave':repeat?'explain':gestureRules.find(([re])=>re.test(t))?.[1];
     const mood=/\b(lost|wrong|worr\w*|crush\w*|missing|difficult|lose)\b/.test(t)?'worried':
       /\b(smile\w*|happy|enjoy\w*|finish\w*|thank\w*)\b/.test(t)?'happy':
       /\?|\b(why|think\w*|recall|wonder\w*)\b/.test(t)?'thinking':'neutral';
     const ch=actor('host',310,1,id?'point':gesture||'think',mood);
     const s={narration,background:room,transition:i===4?'fade':'cut',props:[],characters:[ch],
       camera:{from:{x:510,y:1050,zoom:1.06},to:{x:510,y:1090,zoom:1.16}}};
+    if(!mem.duo&&!physical&&!explicitProp(t)&&processShot(s,ch,t,priorDiagram)){
+      lastDiagram=s.diagram;mem.shape=null;mem.item=null;mem.binActive=false;
+      return s;
+    }
     let resting;
     const speaking=['explain','wave','clap','bow','handshake','celebrate'].includes(gesture);
     const handles=portable.includes(id)&&(motion.test(t)||put.test(t)||previous&&!speaking)||
@@ -783,7 +840,7 @@ export function planScript(lines){
       mem.shape=null;
       return s;
     }
-    if(previous?.placed&&previous.table&&['key','coffee'].includes(id)&&!physical&&
+    if(previous?.placed&&previous.table&&['key','coffee','coins'].includes(id)&&!physical&&
         !liftOff.test(t)&&!put.test(t)&&reaction.test(t)){
       closeShot(s,ch,mem,owner,previous.landing.x);
       ch.actions=[{action:'think',at:0}];
@@ -791,7 +848,7 @@ export function planScript(lines){
       mem.item=id;
       return s;
     }
-    if(!physical&&!stop.test(t)&&liftOff.test(t)&&['key','coffee'].includes(id)&&
+    if(!physical&&!stop.test(t)&&liftOff.test(t)&&['key','coffee','coins'].includes(id)&&
        (!mem.items[id]||previous?.placed&&previous.table)){
       takeTable(s,ch,mem,id,owner,t,previous);
       mem.binActive=false;mem.shape=null;
@@ -820,6 +877,8 @@ export function planScript(lines){
       mem.phone=next;
       mem.phoneHeld=true;
       label(s,next==='off'?'Screen off':'Phone');
+    }else if(previous&&id==='coins'&&put.test(t)&&!stop.test(t)){
+      release(s,ch,id,t,mem);
     }else if(previous&&['phone','coins'].includes(id)&&!stop.test(t)&&/\b(hold\w*|keep\w*|carr\w*)\b/.test(t)&&!put.test(t)){
       ch.actions=[{at:0,action:'carry'}];
       hold(ch,id,previous.grip,mem.items[id].scale,{item:id,...(id==='phone'?{state:mem.states.phone}:{})});
@@ -916,14 +975,14 @@ export function planScript(lines){
       return s;
     }
     if(carrying&&(!carrying.until||carrying.release)){
-      if(['coffee','key'].includes(carrying.id)&&mem.items[carrying.id]){
+      if(['coffee','key','coins'].includes(carrying.id)&&mem.items[carrying.id]){
         carrying.item=carrying.id;
         carrying.scale=mem.items[carrying.id].scale;
         carrying.grip=previous?.grip??carrying.grip;
         if(carrying.release){
           const table=s.props.find(p=>p.id==='side-table');
           if(table)carrying.release=tableTarget(table,carrying.id,carrying.scale);
-          for(const r of ch.reach??[])r.limb=carrying.grip;
+          if(carrying.grip!=='both')for(const r of ch.reach??[])r.limb=carrying.grip;
         }
       }
       if(['key','coins'].includes(carrying.id)&&!carrying.release){
@@ -938,6 +997,7 @@ export function planScript(lines){
     // Kitchen scenery contains an extra cup. Isolate scenes that need
     // the audience to track a specific mug across hand and table.
     if(room==='kitchen'&&(id==='coffee'||s.props.some(p=>p.id==='coffee')))s.background='plain';
+    lastDiagram=s.diagram;
     const deformation=s.diagram?.change;
     if(deformation?.startsWith('float-'))mem.level=s.diagram.levelPose==='low'?'float-down':deformation;
     mem.shape=['compress','compressed'].includes(deformation)?'compressed':
