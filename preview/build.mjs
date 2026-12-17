@@ -5,7 +5,7 @@ const target=process.argv.includes('--static')?'studio-static':'dist';
 for(const dir of [target,target+'/src'])await mkdir(dir,{recursive:true});
 const put=(file,name)=>copyFile(file,target+'/'+name);
 for(const name of ['index.html','studio.css','mark.svg'])await put('preview/'+name,name);
-for(const name of ['assets-svg','drawutil','layout','library','qa','renderer','rig','storyboard','subtitles','theme'])
+for(const name of ['assets-svg','drawutil','layout','library','qa','renderer','sequence','rig','storyboard','subtitles','theme'])
   await put('src/'+name+'.mjs','src/'+name+'.mjs');
 await put('web/app.mjs','app.mjs');
 await put('samples/storyboard-v2.json','example.json');
@@ -13,7 +13,7 @@ await put('samples/focus/storyboard-focus.json','focus.json');
 const deps='preview/node_modules/';
 await put(deps+'kokoro-js/dist/kokoro.web.js','kokoro.web.js');
 await put(deps+'kokoro-js/LICENSE','kokoro-LICENSE.txt');
-for (const name of ['plan.mjs','director.mjs','editor.mjs','speech.mjs','speech-worker.mjs','scenes.mjs'])await put('preview/'+name,name);
+for (const name of ['plan.mjs','process.mjs','director.mjs','editor.mjs','speech.mjs','speech-worker.mjs','scenes.mjs'])await put('preview/'+name,name);
 await put(deps+'mediabunny/dist/bundles/mediabunny.min.mjs','mediabunny.mjs');
 await put(deps+'mediabunny/LICENSE','mediabunny-LICENSE.txt');
 for(const name of ['patrick-hand','caveat','noto-sans']){

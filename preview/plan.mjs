@@ -1,6 +1,7 @@
 // Local director. Keep the original words as the only source of narration.
 // First resolve the setting and cast; then stage the action with the previous
 // shot's object state. A missing visual is a review item, never a random icon.
+import {planProcesses} from './process.mjs';
 import {check,tableTarget} from './director.mjs';
 
 const rooms=[
@@ -12,7 +13,7 @@ const rooms=[
   [/\b(street|sidewalk|traffic)\b/,'street'],
   [/\b(room|bedroom|home|desk|shelf|couch|window)\b/,'room']
 ];
-const pair=/\b(meet(?:s|ing)? (?:someone|somebody|a stranger)|two (?:classmates|partners|people|friends|students|colleagues|coworkers|neighbors|children|strangers|teammates|travelers|readers)|each other|one another|shake hands|handshake|teammate|colleague|friend|coworker|partner|neighbor|classmate)\b/;
+const pair=/\b(meet(?:s|ing)? (?:someone|somebody|a stranger)|another (?:passenger|visitor|customer|traveler|person|rider)|two (?:passengers|visitors|customers|riders|classmates|partners|people|friends|students|colleagues|coworkers|neighbors|children|strangers|teammates|travelers|readers)|each other|one another|shake hands|handshake|teammate|colleague|friend|coworker|partner|neighbor|classmate)\b/;
 const book=/\b(books?|textbooks?|novels?|pages?|chapters?|notebooks?|journals?|diaries|diary|manual|magazine|paragraph|library|bookmark|reread|reading)\b/;
 const device=/\b(phone|smartphone|cellphone|mobile|notifications?|messages?|texts?|texting|scroll(?:s|ing)?|alerts?)\b/;
 const money=/\b(money|coins?|budget|prices?|spend(?:s|ing)?|bills?|costs?|savings|cash|payments?|pay|paid|expensive|purchase[sd]?|purchasing|buy(?:s|ing)?|wallet|total|expenses?)\b/;
@@ -47,7 +48,7 @@ const gestureRules=[
   [/\b(recall\w*|listen\w*|think\w*|wonder\w*|guess\w*|ponder\w*|consider\w*|remember\w*)\b/,'think'],
   [/\b(rests?|resting|pause[sd]?|stops?|waits?|quiet|silent|stand(?:s|ing)?|still)\b/,'idle']
 ];
-const partner=/^(?:(?:then|now|next|finally)[, ]+)?(?:(?:my|your|a|an|the) )?(?:other|partner|friend|colleague|neighbor|teammate|classmate|coworker|he|she)\b/;
+const partner=/^(?:(?:then|now|next|finally)[, ]+)?(?:(?:my|your|a|an|the) )?(?:another (?:passenger|visitor|customer|traveler|person|rider)|other|partner|friend|colleague|neighbor|teammate|classmate|coworker|he|she)\b/;
 const portable=['box','coffee','key','battery','dumbbell','umbrella','plant'];
 const motion=/\b(lift\w*|carry|carrying|carries|take[sn]?|pick\w* up|holds?|holding|grab\w*|bring\w*|rais\w*)\b/;
 const put=/\b(put\w*|slip\w*|tuck\w*|leave[sd]?|left|set[st]?|place[sd]?|placing|lay[sd]?|drop\w*)\b.{0,38}\b(down|on|away|aside|outside|back|behind|into|in|by|beside)\b/;
@@ -733,7 +734,18 @@ function crossDoor(s,ch,mem,t,who){
 
 // Resolve a two-name introduction once. Only rewrite the interpretation
 // string: spoken text, subtitles and scene edits retain the exact input.
+const roles=new Set(('teacher student tutor coach athlete runner player instructor learner mentor trainee '+
+  'parent child mother daughter father son visitor host customer clerk driver passenger guide traveler '+
+  'librarian reader interviewer candidate manager employee cashier shopper assistant chef baker guest').split(' '));
 function namedPair(lines){
+  const jobs=lines[0].match(/^(?:an?|the) ([a-z]+) and (?:an?|the) ([a-z]+)\b/i);
+  if(jobs){
+    const [a,b]=jobs.slice(1).map(w=>w.toLowerCase());
+    if(a!==b&&roles.has(a)&&roles.has(b)){
+      const role=w=>new RegExp('\\b(?:(?:a|an|the) )?'+w+'\\b','gi');
+      return t=>t.replace(role(a),'you').replace(role(b),'your partner');
+    }
+  }
   const cast=lines[0].match(/^([A-Z][a-z]{1,16}) and ([A-Z][a-z]{1,16}) (?:both |each )?(?:meet|wait|stand|sit|arrive|walk|work|talk|share|enter|greet|study|are)\b/);
   if(!cast||cast[1]===cast[2])return;
   const [a,b]=cast.slice(1);
@@ -780,6 +792,7 @@ function processShot(s,ch,t,last){
 
 export function planScript(lines){
   const identify=namedPair(lines);
+  const inserts=planProcesses(lines);
   let lastDiagram;
   const corpus=lines.join(' ').toLowerCase();
   const room=rooms.find(([re])=>re.test(corpus))?.[1]||'room';
@@ -821,6 +834,20 @@ export function planScript(lines){
     const ch=actor('host',310,1,id?'point':gesture||'think',mood);
     const s={narration,background:room,transition:i===4?'fade':'cut',props:[],characters:[ch],
       camera:{from:{x:510,y:1050,zoom:1.06},to:{x:510,y:1090,zoom:1.16}}};
+    const insert=inserts[i];
+    if(insert&&!mem.duo&&!physical){
+      const {subject,from,to,title,unclear}=insert;
+      s.diagram={type:'sequence',subject,from,to,x:540,y:542,scale:1.37,qualitative:true};
+      label(s,title);
+      s.background='plain';
+      ch.x=402;
+      ch.gaze=[{at:0,x:.38,y:-.84}];
+      ch.actions=[{action:from===to?'think':'point',at:0},{action:'explain',at:.68}];
+      s.camera={from:{x:540,y:910,zoom:1},to:{x:540,y:900,zoom:1.04}};
+      if(unclear)review(s,'Only the last known state is shown. Check this step.');
+      mem.item=null;mem.shape=null;mem.binActive=false;
+      return s;
+    }
     if(!mem.duo&&!physical&&!explicitProp(t)&&processShot(s,ch,t,priorDiagram)){
       lastDiagram=s.diagram;mem.shape=null;mem.item=null;mem.binActive=false;
       return s;

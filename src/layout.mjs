@@ -248,6 +248,7 @@ function diagramLocal(el, measure, anchorLocal) {
   const part = (x, y, w, h) => parts.push({ x, y: y + yOff, w, h });
 
   switch (el.type) {
+    case 'sequence':
     case 'change':
       part(-308, -152, 616, 304);
       break;

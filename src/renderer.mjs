@@ -361,6 +361,7 @@ export function renderFrame(ctx, prep, cast, t, theme, frameSeed, opts = {}) {
     // thought-bubble trail. Original storyboard element is untouched.
     const el = {
       ...scene.diagram,
+      _fraction:frac,
       x: scene.diagram.x + (layout.diagram?.dx ?? 0),
       y: scene.diagram.y + (layout.diagram?.dy ?? 0),
     };

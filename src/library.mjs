@@ -5,6 +5,7 @@ import {
   W, H, GROUND_Y, rng, hashStr, sketchLine, sketchPath, sketchCircle,
   fillBlob, roundRectPath, clamp, lerp, easeOut,
 } from './drawutil.mjs';
+import { drawSequence } from './sequence.mjs';
 import { SVG_PROPS } from './assets-svg.mjs';
 import { fitSingle, fitWrapped, thoughtTrail, OLD_TRAIL } from './layout.mjs';
 
@@ -24,6 +25,7 @@ export const DIAGRAMS = [
   'bar-chart', 'donut', 'balance-scale', 'timeline',
   'callout', 'thought-bubble', 'arrow-flow',
   // V2 visual-metaphor primitives (generic, storyboard-driven):
+  'sequence',        // qualitative before/after with a persistent subject
   'change',          // qualitative motion, no measured axis
   'name-link',       // name tag binds to a distinctive feature with a drawn link
   'attention-split', // qualitative attention/energy split, no fake numbers
@@ -1325,6 +1327,9 @@ export function drawDiagram(ctx, el, theme, progress = 1, t = 0, frameSeed = 0) 
   ctx.translate(0, yOff);
 
   switch (type) {
+    case 'sequence':
+      drawSequence(ctx,el,theme,el._fraction??progress);
+      break;
     case 'change': {
       // Dashed outlines mark the initial state. Keep the full motion
       // within layout's fixed envelope, including the largest stroke.

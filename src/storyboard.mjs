@@ -38,6 +38,7 @@
 // duration is only known after TTS. Coordinates are design px (1080x1920,
 // ground line y=1520, subtitle zone y>1620 — keep action above it).
 
+import { validSequence } from './sequence.mjs';
 import { ACTION_IDS, EXPRESSIONS } from './rig.mjs';
 
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'erase'];
@@ -237,6 +238,8 @@ export function validateStoryboard(sb, catalogs) {
     const diagram = isPlainObject(sc.diagram) ? sc.diagram : null;
     if (diagram && catalogs && !catalogs.diagrams.includes(diagram.type))
       err(`${at}.diagram.type "${diagram.type}" unknown (have: ${catalogs.diagrams.join(', ')})`);
+    if (diagram?.type==='sequence' && !validSequence(diagram))
+      err(at + '.diagram.sequence requires matching qualitative poses for a supported subject');
     if (diagram?.type === 'change' && (!['extend','shrink','closer','apart','rise','fall','compress','compressed','release','rest','fill','drain','float-up','float-down','rotate'].includes(diagram.change) ||
         diagram.qualitative !== true || diagram.items?.length))
       err(at + '.diagram.change requires a known qualitative direction without data');
