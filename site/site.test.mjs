@@ -159,3 +159,28 @@ test('suppress implicit views before tag startup and expire both GA cookie scope
     assert.equal(cookies.filter(s=>!s.includes('Domain=')).length,1);
   }
 });
+
+test('the starter script ships with five distinct, audible mono Heart clips',()=>{
+  assert.equal(templates[0].id,'first-run');
+  assert.deepEqual(templates[0].lines,[
+    'I wave hello to a brand new day.',
+    'I walk through the quiet park.',
+    'I start running a little faster.',
+    'I dance when the run is over.',
+    'I cheer for my very first run.'
+  ],'Regenerate the matching voice clips when the starter script changes');
+  const clips=new Set();
+  for(let i=1;i<=5;i++){
+    const wav=readFileSync(new URL('first-run/'+i+'.wav',root));
+    assert.equal(wav.toString('ascii',0,4),'RIFF');
+    assert.equal(wav.readUInt16LE(20),1);
+    assert.equal(wav.readUInt16LE(22),1);
+    assert.equal(wav.readUInt32LE(24),24000);
+    assert.equal(wav.readUInt16LE(34),16);
+    assert.equal(wav.readUInt32LE(40),wav.length-44);
+    const samples=new Int16Array(wav.buffer,wav.byteOffset+44,(wav.length-44)/2);
+    assert.ok(samples.length>24000 && samples.slice(0,12000).some(x=>Math.abs(x)>500));
+    clips.add(wav.toString('base64'));
+  }
+  assert.equal(clips.size,5);
+});

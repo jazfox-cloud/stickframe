@@ -9,6 +9,8 @@ process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const root='kit-static/', host='https://stickmankit.com', live=process.argv.includes('--public');
 execFileSync(process.execPath,['preview/build.mjs','--kit']);
 const write=(path,content)=>writeFileSync(root+path,content);
+mkdirSync(root+'first-run',{recursive:true});
+for(let n=1;n<=5;n++)copyFileSync('site/first-run/'+n+'.wav',root+'first-run/'+n+'.wav');
 for(const file of ['analytics.mjs','key.mp4','kit.css','kit.mjs','logo.svg','templates.mjs','icons.mjs','stage.mjs','pages.mjs']) copyFileSync('site/'+file,root+file);
 const dm='site/node_modules/@fontsource-variable/dm-sans/';
 copyFileSync(dm+'files/dm-sans-latin-wght-normal.woff2',root+'dm.woff2');
@@ -87,10 +89,10 @@ heading('Stickman '+accent('Animation')+' Maker','Turn five English sentences in
 <p class="note inputHint">Use 5–19 words per line. Skip numbers and percentages.</p>
 <div class="options">${select('Style','style','art',[['color','Color doodle'],['bw','Ink'],['modern','Modern'],['whiteboard','Whiteboard']])}
 ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['bf_emma','Emma · UK'],['am_michael','Michael · US']])}</div>
-<p class="note" id="voiceNote" hidden>First use loads a voice model of about 90 MB. Your text stays on this device.</p>
+<p class="note" id="voiceNote" hidden>Play or animate to generate narration on this device. The first download is about 90 MB.</p>
 <button class="yellow" id="generate">${i('spark',22)}Animate video</button>
 </form>
-<div class="status" role="status"><p id="message"></p><p id="ttsStatus"></p><button id="skipVoice" hidden>Stop voice and use sound effects</button><p id="sbErrors" hidden></p></div>
+<div class="status" role="status"><p id="message"></p><p id="sbErrors" hidden></p></div>
 </section>
 <section class="panel viewer">
 <div class="sectionhead"><h2>${i('movie',24)}Preview</h2><span id="sbStatus" class="sr"></span>
@@ -99,7 +101,8 @@ ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['
 <div class="stage"><canvas id="preview" width="1920" height="1080" aria-label="Video preview">Animated stick figure</canvas></div>
 <div class="transport"><button id="playBtn" disabled>▶ Play</button><span id="timeLabel">0:00 / 0:00</span><input id="scrub" type="range" min="0" max="0" step=".01" value="0" aria-label="Video position" disabled>
 <button class="square" id="captions" aria-label="Captions" title="Captions" aria-pressed="true">${i('cc',21)}</button>
-<button class="square" id="sound" aria-label="Sound effects" title="Sound effects" aria-pressed="true">${i('audio',20)}</button></div>
+<button class="square" id="sound" aria-label="Preview sound" title="Mute preview" aria-pressed="true">${i('audio',20)}</button></div>
+<div class="status" role="status"><p id="ttsStatus"></p><button id="skipVoice" hidden>Stop voice and use sound effects</button></div>
 <div class="hiddenTools" hidden><input id="sfxToggle" type="checkbox" checked><input id="sfxVol" value=".45"><button id="restartBtn"></button><button id="ttsBtn"></button><span id="durSource"></span><span id="metrics"></span><button id="focus"></button><button id="sample"></button></div>
 <ol id="sceneList" aria-label="Play or edit scenes"></ol><p id="review" class="note" hidden></p>
 <button class="black" id="mobileExport" disabled>${i('download',18)}Export MP4</button>
@@ -111,7 +114,7 @@ ${cards(['focus','bounce','key','practice'].map(id=>templates.find(t=>t.id===id)
 ${question('How do I turn a script into an animation?','Write five English lines with 5–19 words each. Skip numbers and percentages. Each line becomes a scene. Use concrete actions such as “She picks up the key.” Select Animate video, then use the pencil on a thumbnail to change a shot.')}
 ${question('Can I make a vertical video?','Yes. Choose 9:16 above the preview. Landscape uses a wider stage and can look different. Check the framing before exporting.')}
 ${question('Is StickmanKit free to use?','Yes. You can create and export videos without an account, credits or a watermark. Projects last for this page session. Save your video before you leave.')}
-${question('How are the scenes and voices made?','The editor matches your script to a library of actions and objects using rules. Some scenes need your help. Optional narration runs locally after a voice download. Captions use estimated word timing.')}
+${question('How are the scenes and voices made?','The editor matches your script to a library of actions and objects using rules. The starter example includes Heart narration. For new lines or another voice, press Play to generate narration on your device. Captions use estimated word timing.')}
 ${question('What if my download fails?','Use a current desktop browser with H.264 and AAC encoding support. Try 720p and No voice, keep the tab open, and check the download settings in your browser.')}
 </section>
 <dialog id="exportDialog" aria-labelledby="outTitle"><div class="sectionhead"><h2 id="outTitle">Export MP4</h2>${close}</div><p id="exportInfo"></p>
@@ -134,7 +137,7 @@ article('How to make a stick figure animation',`
 <blockquote>${templates.find(t=>t.id==='key').lines.join('<br>')}</blockquote>${link}</div></div>
 <h2>Preview the five scenes</h2><p>The example opens ready to play. After you change the wording, choose Animate video. Click a thumbnail to play that scene. Check that the key stays with the right person.</p>
 <h2>Change a shot</h2><p>Choose the pencil on the second frame. Change its heading to “A spare key” and save. Scene edits keep the other shots intact. Some linked objects and poses are locked to preserve the handoff. To change the story itself, edit the main script and animate again.</p>
-<h2>Choose a format and voice</h2><p>To match the sample, choose 9:16, Color doodle and Heart · US. Choose 16:9 for a landscape video. CC turns captions on or off. The speaker controls sound effects. Select a voice and animate to hear narration. The first load needs about 90 MB, so choose No voice for a quicker start.</p>
+<h2>Choose a format and voice</h2><p>To match the sample, choose 9:16, Color doodle and Heart · US. Choose 16:9 for a landscape video. CC turns captions on or off. Choose a voice and press Play or Animate video. The homepage example includes Heart narration. New narration needs a one-time download of about 90 MB. The speaker mutes both voice and effects in the preview only. Choose No voice to export with sound effects alone.</p>
 <h2>Save the MP4</h2><p>Choose Export MP4 and a quality setting, then Download MP4. On slower devices try 720p. Keep this tab open until your download finishes. A current desktop browser with H.264 and AAC encoding is required.</p>
 <p><a href="/templates/">Browse more scripts →</a></p>`));
 page('/about/','About StickmanKit','Learn how StickmanKit turns five sentences into an editable stick figure animation.',article('About StickmanKit',`<p>Jazfox maintains StickmanKit, a free browser editor for teachers, short video creators and anyone with a small story to tell.</p><p>Five lines become five scenes. A rule-based director matches words to actions, settings and objects. You can change a scene or start again with a different script. It works best with everyday actions you can see.</p><p>Preview and video encoding happen on your device. Optional voiceover uses Kokoro. There is no account or cloud project library.</p><a class="yellow" href="/templates/">Explore templates ${i('arrow')}</a>`));

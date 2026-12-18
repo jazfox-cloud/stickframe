@@ -58,6 +58,7 @@ let playStartedAt = 0;      // performance.now() at (re)start
 let playOffset = 0;         // playhead at (re)start
 let rafId = null;
 let audioCtx = null;
+let previewGain = null;
 let scheduled = [];         // live AudioBufferSourceNodes / oscillators to stop
 const ttsCache = new Map(); // `${voice}\n${text}` -> {samples:Float32Array, sampleRate}
 let kokoroPromise = null;
@@ -190,6 +191,7 @@ function rebuildTimeline() {
       button.textContent='▶ '+(i+1);
       button.setAttribute('aria-label','Play scene '+(i+1));
       button.onclick=()=>{if(busy)return;
+        if(kit)return playPreview(i);
         stopPlayback();startPlayback(s.start,s.start+s.sceneDur);
         if(matchMedia('(max-width:800px)').matches)$('preview').scrollIntoView({block:'center'});};
       const edit=document.createElement('button');
@@ -219,8 +221,8 @@ function rebuildTimeline() {
   }
   kit?.strip(timeline, rawBoard, styleId);
   $('scrub').max = timeline.total.toFixed(2);
-  $('scrub').disabled = false;
-  $('playBtn').disabled = false;
+  $('scrub').disabled = !!kit&&busy;
+  $('playBtn').disabled = !!kit&&busy;
   $('restartBtn').disabled = false;
   prevCanvasKey = '';
   drawAt(playhead);
@@ -383,7 +385,12 @@ function sfxEvents(scenes, total) {
 
 // ----------------------------------------------------------------- playback
 function ensureAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    previewGain = audioCtx.createGain();
+    previewGain.gain.value = kit && !kit.soundOn() ? 0 : 1;
+    previewGain.connect(audioCtx.destination);
+  }
   if (audioCtx.state === 'suspended') void audioCtx.resume();
   return audioCtx;
 }
@@ -406,7 +413,7 @@ function scheduleAudio(offset,end) {
     buf.copyToChannel(entry.audio.samples, 0);
     const src = ac.createBufferSource();
     src.buffer = buf;
-    src.connect(ac.destination);
+    src.connect(previewGain);
     if (entry.start >= offset) {
       src.start(t0 + (entry.start - offset));
     } else {
@@ -418,9 +425,27 @@ function scheduleAudio(offset,end) {
     const vol = Number($('sfxVol').value);
     for (const e of timeline.events) {
       if (e.t < offset||e.t>=end) continue;
-      scheduled.push(...playSfx(ac, ac.destination, e.type, t0 + (e.t - offset), vol));
+      scheduled.push(...playSfx(ac, previewGain, e.type, t0 + (e.t - offset), vol));
     }
   }
+}
+
+function playSelection(index) {
+  const scene=timeline.scenes[index];
+  kit.showPlayer();
+  if(scene)startPlayback(scene.start,scene.start+scene.sceneDur);
+  else startPlayback(playhead);
+}
+
+function playPreview(index) {
+  if(busy||!timeline)return;
+  // Unlock audio during the click, before any asynchronous voice preparation.
+  ensureAudio();
+  if(draftPending)return animate(index);
+  if($('voiceSel').value && timeline.scenes.some(s=>!s.audio)){
+    return run(async()=>{if(await synthesizeAll())playSelection(index)});
+  }
+  playSelection(index);
 }
 
 function startPlayback(from,end=timeline?.total) {
@@ -557,7 +582,7 @@ async function synthesizeAll() {
       stats.voiceTime=seconds(started);
       stats.firstVoiceTime??=stats.voiceTime;
       metrics();
-      status.textContent='Narration ready · '+created+' new, '+(sb.scenes.length-created)+' reused. Press Play to review.';
+      status.textContent=kit?'':'Narration ready · '+created+' new, '+(sb.scenes.length-created)+' reused. Press Play to review.';
       return true;
     }
     status.textContent = `✓ Voice ready (${voice}). Scene durations now use measured audio.`;
@@ -748,7 +773,9 @@ function wire() {
     });
   });
   $('playBtn').addEventListener('click', () => {
-    if (playing) { stopPlayback(); } else { startPlayback(playhead); }
+    if (playing) stopPlayback();
+    else if(kit) playPreview();
+    else startPlayback(playhead);
   });
   $('restartBtn').addEventListener('click', () => { playhead = 0; startPlayback(0); });
   $('scrub').addEventListener('input', (e) => {
@@ -794,6 +821,7 @@ async function showBoard(raw,source){
   drawAt(playhead);
   stats.openTime??=seconds(0);metrics();
 }
+let animate;
 async function initStudio(){
   const {fromScript}=await import('/scenes.mjs');
   const {check,autoLight}=await import('/director.mjs');
@@ -808,7 +836,7 @@ async function initStudio(){
     pending();
     clearDownload();
     $('ttsStatus').textContent='';
-    $('message').textContent=draftPending?(kit?'Animate your changes to update the preview.':'Apply this script with Animate five scenes before editing or exporting.'):'';
+    $('message').textContent=draftPending?(kit?'Press Play or Animate video to preview your changes.':'Apply this script with Animate five scenes before editing or exporting.'):'';
   }
   $('script').oninput=draftChanged;
   const examples=kit?{}:{
@@ -856,8 +884,10 @@ async function initStudio(){
       if($('voiceSel').value && timeline.scenes.filter(s=>!s.audio).length===1)run(synthesizeAll);
     }catch(error){$('editError').textContent=error.message;}
   };
-  $('form').onsubmit=e=>{
-    e.preventDefault();
+  $('form').onsubmit=e=>{e.preventDefault();animate()};
+  animate=index=>{
+    if(kit&&!$('form').reportValidity())return;
+    if(kit)ensureAudio();
     run(async()=>{
       $('ttsStatus').textContent='';
       const script=$('script').value;
@@ -868,9 +898,9 @@ async function initStudio(){
         'Review the visuals in '+(review.length===1?'scene ':'scenes ')+review.join(', ')+'. See the scene list below.':
         'Five scenes ready. Use Edit for titles, actions and props.';
       if(kit)$('message').textContent='Use the pencil on a scene to edit its actions and props.';
-      if($('voiceSel').value && !await synthesizeAll())return;
+      if($('voiceSel').value && timeline.scenes.some(s=>!s.audio) && !await synthesizeAll())return;
       playhead=0;drawAt(0);
-      if(kit){kit.showPlayer();startPlayback(0);document.dispatchEvent(new Event('animation_preview'))}
+      if(kit){playSelection(index);document.dispatchEvent(new Event('animation_preview'))}
     });
   };
   if($('ask')) $('ask').onclick=()=>{
@@ -896,7 +926,7 @@ async function initStudio(){
     });
   }
   $('style').onchange=()=>{clearDownload();styleId=$('style').value;prevCanvasKey='';kit?.strip(timeline,rawBoard,styleId);drawAt(playhead);};
-  $('voiceSel').onchange=()=>{stopPlayback();clearDownload();$('ttsStatus').textContent='';rebuildTimeline();pending();};
+  $('voiceSel').onchange=()=>{stopPlayback();clearDownload();$('ttsStatus').textContent='';if(kit)playhead=0;rebuildTimeline();pending();};
   $('sfxToggle').onchange=()=>{stopPlayback();clearDownload();};
   $('ttsBtn').onclick=()=>run(synthesizeAll);
   $('exportBtn').onclick=()=>run(async()=>{
@@ -917,10 +947,21 @@ async function initStudio(){
   $('exportCancelBtn').onclick=()=>{exportCancelled=true;};
   if(kit){
     const initial=kit.bind({stopPlayback,clearDownload,fromScript,
+      setSound(on){if(previewGain)previewGain.gain.value=on?1:0},
       redraw(){prevCanvasKey='';kit.strip(timeline,rawBoard,styleId);drawAt(playhead);pending()},
       seek(i){if(timeline&&!busy){stopPlayback();playhead=timeline.scenes[i].start+.35;drawAt(playhead)}}
     });
-    await run(async()=>showBoard(fromScript(initial),'Script'));
+    await run(async()=>{
+      await showBoard(fromScript(initial),'Script');
+      try{
+        await kit.starterVoice(initial,ttsCache);
+        if($('voiceSel').value)rebuildTimeline();
+      }
+      catch{
+        $('voiceSel').value='';
+        $('ttsStatus').textContent='Sample audio unavailable. Select a voice and press Play to generate narration.';
+      }
+    });
   }else $('fillScript').click();
 }
 

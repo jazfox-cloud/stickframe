@@ -8,6 +8,21 @@ const $=id=>document.getElementById(id);
 const fields=[...document.querySelectorAll('.row input')];
 export const wide=()=>$('ratio').value==='wide';
 export const captions=()=>$('captions').getAttribute('aria-pressed')==='true';
+export const soundOn=()=>$('sound').getAttribute('aria-pressed')==='true';
+export async function starterVoice(script,cache){
+  const {lines}=templates[0];
+  if(script!==lines.join('\n'))return;
+  const decoder=new OfflineAudioContext(1,1,24000);
+  const signal=AbortSignal.timeout(8000);
+  const clips=await Promise.all(lines.map(async(line,i)=>{
+    const response=await fetch('/first-run/'+(i+1)+'.wav',{signal});
+    if(!response.ok)throw Error('Missing starter clip');
+    const audio=await decoder.decodeAudioData(await response.arrayBuffer());
+    return ['af_heart\n'+line,{samples:audio.getChannelData(0),sampleRate:audio.sampleRate}];
+  }));
+  for(const [key,clip] of clips)cache.set(key,clip);
+  $('voiceSel').value='af_heart';
+}
 const time=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export function position(t,total,i){
   $('scrub').value=t;
@@ -25,12 +40,12 @@ export function sync(busy,dirty,timeline){
   for(const id of ['paste','clear','expand','sound','captions','playBtn','scrub'])$(id).disabled=busy;
   $('download').disabled=busy||dirty||!timeline;
   $('exportBtn').disabled=busy||dirty||!timeline;
-  $('voiceNote').hidden=!$('voiceSel').value;
+  const missing=$('voiceSel').value&&timeline?.scenes.some(s=>!s.audio);
+  $('voiceNote').hidden=!$('voiceSel').value||(!dirty&&!missing);
   $('generate').innerHTML=busy&& !$('exportDialog').open?'Preparing video…':icon('spark',22)+'Animate video';
   $('mobileExport').disabled=$('download').disabled;
   if(!timeline)return;
-  const missing=$('voiceSel').value&&timeline.scenes.some(s=>!s.audio);
-  $('exportInfo').textContent=(wide()?'Landscape':'Portrait')+' · '+timeline.total.toFixed(1)+' seconds · '+(missing?'Animate first to apply your voice.':$('voiceSel').value?'Narrated':'No narration');
+  $('exportInfo').textContent=(wide()?'Landscape':'Portrait')+' · '+timeline.total.toFixed(1)+' seconds · '+(missing?'Press Play to prepare your voice.':$('voiceSel').value?'Narrated':'No narration');
   if(missing)$('mobileExport').disabled=$('download').disabled=true;
 }
 export function strip(timeline,raw,style){
@@ -58,7 +73,7 @@ export function setLines(script){
 export function showPlayer(){
   if(matchMedia('(max-width:880px)').matches)$('preview').scrollIntoView({block:'center'});
 }
-export function bind({stopPlayback,clearDownload,redraw,seek,fromScript}){
+export function bind({stopPlayback,clearDownload,redraw,seek,fromScript,setSound}){
   const template=templates.find(t=>t.id===new URLSearchParams(location.search).get('template'))||templates[0];
   const initial=template.lines.join('\n');
   setLines(initial);
@@ -114,12 +129,11 @@ export function bind({stopPlayback,clearDownload,redraw,seek,fromScript}){
     $('captions').setAttribute('aria-pressed',String(!captions()));clearDownload();redraw()
   };
   $('sound').onclick=()=>{
-    $('sfxToggle').click();
-    $('sound').innerHTML=icon($('sfxToggle').checked?'audio':'mute',20);
-    $('sound').setAttribute('aria-pressed',String($('sfxToggle').checked));
+    const on=!soundOn();
+    $('sound').setAttribute('aria-pressed',String(on));
+    $('sound').title=on?'Mute preview':'Unmute preview';
+    $('sound').innerHTML=icon(on?'audio':'mute',20);
+    setSound(on);
   };
-  $('voiceSel').addEventListener('change',()=>{
-    $('message').textContent=$('voiceSel').value?'Choose Animate video to prepare your narration.':'';
-  });
   return initial;
 }
