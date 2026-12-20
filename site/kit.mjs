@@ -120,10 +120,15 @@ export function bind({stopPlayback,clearDownload,redraw,seek,fromScript,setSound
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&viewer.classList.contains('expanded')&&!document.querySelector('dialog[open]'))$('expand').click();
   });
-  $('ratio').onchange=()=>{
-    stopPlayback();clearDownload();
+  function sizePreview(){
     viewer.classList.toggle('portrait',!wide());
-    $('preview').width=wide()?1920:1080;$('preview').height=wide()?1080:1920;redraw()
+    $('preview').width=wide()?1920:1080;
+    $('preview').height=wide()?1080:1920;
+  }
+  $('ratio').value=template.ratio;
+  sizePreview();
+  $('ratio').onchange=()=>{
+    stopPlayback();clearDownload();sizePreview();redraw();
   };
   $('captions').onclick=()=>{
     $('captions').setAttribute('aria-pressed',String(!captions()));clearDownload();redraw()

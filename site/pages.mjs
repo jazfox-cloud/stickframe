@@ -32,3 +32,21 @@ if(movie){
  movie.addEventListener('play',()=>watch.textContent='Pause example');
  movie.addEventListener('pause',()=>watch.textContent=movie.ended?'Replay example':'Play example');
 }
+
+const sample=document.querySelector('.demo video');
+if(sample){
+ const shots=[...document.querySelectorAll('.script-sheet button[data-start]')];
+ for(const shot of shots)shot.onclick=async()=>{
+   sample.currentTime=Number(shot.dataset.start);
+   try{await sample.play()}
+   catch{sample.focus()}
+   if(matchMedia('(max-width:880px)').matches)sample.scrollIntoView({block:'center'});
+ };
+ sample.addEventListener('timeupdate',()=>{
+   const current=shots.filter(b=>Number(b.dataset.start)<=sample.currentTime).at(-1);
+   for(const shot of shots){
+     if(shot===current)shot.setAttribute('aria-current','step');
+     else shot.removeAttribute('aria-current');
+   }
+ });
+}

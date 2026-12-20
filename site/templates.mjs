@@ -95,6 +95,24 @@ const list=[
  'You pick up a coffee mug.',
  'You hand the mug to your friend.',
  'Your friend takes a coffee break.',
- 'Your friend puts the mug on the table.']
+ 'Your friend puts the mug on the table.'],
+ ['recall','Can you explain the page?','Education',
+ 'Read a short paragraph in your book.',
+ 'Close the book before you try this.',
+ 'Recall the main idea in your own words.',
+ 'Open the book and check what you missed.',
+ 'Close the book and try again.'],
+ ['bus','Save tomorrow’s bus fare','Productivity',
+ 'Write down the cost of your bus ride.',
+ 'Put the coins for your fare into a box.',
+ 'Close the box until tomorrow morning.',
+ 'Open the box before you leave.',
+ 'Take the coins out for your ride.'],
+ ['phone','So much for directions','Storytelling',
+ 'Two friends meet to plan a trip.',
+ 'You hand your friend your phone.',
+ 'Your friend checks the phone for directions.',
+ 'Your friend watches the phone screen go dark.',
+ 'Your friend hands the phone back to you.']
 ];
-export const templates=list.map(([id,title,category,...lines])=>({id,title,category,lines}));
+export const templates=list.map(([id,title,category,...lines])=>({id,title,category,lines,ratio:id==='phone'?'portrait':'wide'}));

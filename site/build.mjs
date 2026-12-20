@@ -3,6 +3,7 @@ import {mkdirSync,writeFileSync,readFileSync,copyFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {brandFiles} from './brand.mjs';
 import {posters} from './art.mjs';
+import {examples,pathsToExamples,exampleBody} from './examples.mjs';
 import {templates} from './templates.mjs';
 import {icon as i} from './icons.mjs';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
@@ -12,6 +13,9 @@ const write=(path,content)=>writeFileSync(root+path,content);
 mkdirSync(root+'first-run',{recursive:true});
 for(let n=1;n<=5;n++)copyFileSync('site/first-run/'+n+'.wav',root+'first-run/'+n+'.wav');
 for(const file of ['analytics.mjs','key.mp4','kit.css','kit.mjs','logo.svg','templates.mjs','icons.mjs','stage.mjs','pages.mjs']) copyFileSync('site/'+file,root+file);
+for(const {id} of examples){
+ for(const ext of ['.mp4','-cover.jpg'])copyFileSync('site/'+id+ext,root+id+ext);
+}
 const dm='site/node_modules/@fontsource-variable/dm-sans/';
 copyFileSync(dm+'files/dm-sans-latin-wght-normal.woff2',root+'dm.woff2');
 copyFileSync(dm+'LICENSE',root+'dm-LICENSE.txt');
@@ -25,6 +29,8 @@ const brand='<a class="brand" href="/"><img src="/logo.svg" width="46" height="4
 const mail=live?'<a href="mailto:contact@stickmankit.com">contact@stickmankit.com</a>':'';
 const urls=[];
 function page(url,title,desc,body){
+ const example=examples.find(e=>e.path===url);
+ const cover=example?.id||'first-run';
  const home=url==='/',error=url==='/404.html';
  const link=(path,label)=>'<a href="'+path+'" '+(path===url?'aria-current="page"':'')+'>'+label+'</a>';
  if(!error){urls.push(host+url);mkdirSync(root+url.slice(1),{recursive:true})}
@@ -39,7 +45,7 @@ On small screens the script leads straight into its player. -->
 <title>${title}</title><meta name="description" content="${desc}">
 ${!live||error?'<meta name="robots" content="noindex,nofollow">':''}
 ${!error?'<link rel="canonical" href="'+host+url+'"><meta property="og:url" content="'+host+url+'">':''}
-<meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:image" content="${host}/art/first-run.webp">
+<meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:image" content="${host}/art/${cover}.webp">
 ${live&&home?'<meta name="msvalidate.01" content="43A4AF45BBD0BE5F7D4DA2720F5FF6D3">':''}
 <meta property="og:type" content="website"><meta property="og:site_name" content="StickmanKit">
 <meta property="og:image:width" content="768"><meta property="og:image:height" content="432"><meta name="twitter:card" content="summary_large_image">
@@ -51,7 +57,7 @@ ${live&&home?'<meta name="msvalidate.01" content="43A4AF45BBD0BE5F7D4DA2720F5FF6
 <link rel="stylesheet" href="/kit.css"><script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"}}</script></head>
 <body data-kit><a class="skip" href="#main">Skip to content</a>
 <header><div class="nav wrap">${brand}<nav>${link('/','Animation maker')}${link('/templates/','Templates')}${link(guide,'How to use')}</nav>
-${home?'<button class="black" id="download" disabled>'+i('download',18)+'Export MP4</button>':'<a href="/" class="black">Open maker '+i('arrow',17)+'</a>'}</div></header>
+${home?'<button class="black" id="download" disabled>'+i('download',18)+'Export MP4</button>':example?'<a class="black" href="/?template='+example.id+'" data-example>Edit '+(example.width>example.height?'lesson':'Short')+' '+i('arrow',17)+'</a>':'<a href="/" class="black">Open maker '+i('arrow',17)+'</a>'}</div></header>
 ${live&&!error?`<aside class="measureChoice" id="measureChoice" aria-label="Optional analytics" hidden>
 <div class="wrap"><p>Allow Google Analytics to count visits and video exports? Your script stays private. <a href="/privacy/">Privacy</a></p>
 <button id="decline">Decline</button><button id="accept">Allow analytics</button></div></aside>`:''}
@@ -69,7 +75,7 @@ function cards(items, scripts=false){
    const seconds=Math.round(t.lines.join(' ').split(/\s+/).length/2.5+4*.32+.45);
    return `<div class="story" data-category="${t.category}">
     <a class="card" href="/?template=${t.id}"><div><img loading="lazy" width="768" height="432" src="/art/${t.id}.webp" alt=""><b>${i('arrow',19)}</b></div>
-    <h3>${t.title}</h3><span>${t.category} · 5 scenes · ~${seconds}s</span></a>
+    <h3>${t.title}</h3><span>${t.category} · ${t.ratio==='portrait'?'9:16':'16:9'} · ~${seconds}s</span></a>
     ${scripts?`<details><summary>Read script ${i('plus',15)}</summary>
       <ol>${t.lines.map(line=>'<li>'+line+'</li>').join('')}</ol>
       <a href="/?template=${t.id}">Use this script →</a></details>`:''}
@@ -109,7 +115,7 @@ ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['
 </section></div>
 <div class="below"><span>${i('lock',15)}Your script stays in your browser</span><a href="${guide}">How to make a video ${i('arrow',16)}</a></div>
 <section class="suggest"><div class="sectionhead"><h2>Start with a template</h2><a href="/templates/">View all templates ${i('arrow',19)}</a></div>
-${cards(['focus','bounce','key','practice'].map(id=>templates.find(t=>t.id===id)))}</section>
+${cards(['growth','phone','key','practice'].map(id=>templates.find(t=>t.id===id)))}${pathsToExamples()}</section>
 <section class="faq"><h2>Questions, answered</h2>
 ${question('How do I turn a script into an animation?','Write five English lines with 5–19 words each. Skip numbers and percentages. Each line becomes a scene. Use concrete actions such as “She picks up the key.” Select Animate video, then use the pencil on a thumbnail to change a shot.')}
 ${question('Can I make a vertical video?','Yes. Choose 9:16 above the preview. Landscape uses a wider stage and can look different. Check the framing before exporting.')}
@@ -125,8 +131,10 @@ ${select('Quality','quality','frame',[['full','1080p · 30 fps'],['lite','720p �
 <dialog id="pasteDialog" aria-labelledby="pasteTitle"><div class="sectionhead"><h2 id="pasteTitle">Paste your script</h2>${close}</div><p>Write five English lines, each with 5–19 words. Leave out numbers.</p><textarea id="batch" aria-label="Five lines" rows="8" maxlength="680"></textarea><p id="pasteError" role="alert"></p><button id="useLines" class="yellow">Use script</button></dialog>
 ${editorDialog}`);
 page('/templates/','Editable Stick Figure Animation Templates | StickmanKit','Choose a five-scene template for an explainer, story, classroom activity or short video. Edit the script and export your own MP4.',
-heading('Animation '+accent('templates'),'Pick a story to open its five editable scenes in the maker.')+
+heading('Animation '+accent('templates'),'Choose a five-scene script. Edit the English lines and export an MP4 for free, without an account or watermark.')+
+pathsToExamples()+
 '<div class="filters" role="group" aria-label="Filter templates">'+['All','Education','Productivity','Motivation','Storytelling'].map(a=>'<button aria-pressed="'+(a==='All')+'">'+a+'</button>').join('')+'</div>'+cards(templates,true));
+for(const example of examples)page(example.path,example.title,example.description,exampleBody(example));
 const link='<a class="yellow" href="/?template=key">Try the spare key script '+i('arrow')+'</a>';
 const article=(h,main)=>`<article><h1>${h}</h1>${main}</article>`;
 page(guide,'How to Make a Stick Figure Animation Without Drawing | StickmanKit','Make a short stickman video in your browser. Try a five-line sample, adjust the action, choose captions and export an MP4.',
@@ -139,7 +147,7 @@ article('How to make a stick figure animation',`
 <h2>Change a shot</h2><p>Choose the pencil on the second frame. Change its heading to “A spare key” and save. Scene edits keep the other shots intact. Some linked objects and poses are locked to preserve the handoff. To change the story itself, edit the main script and animate again.</p>
 <h2>Choose a format and voice</h2><p>To match the sample, choose 9:16, Color doodle and Heart · US. Choose 16:9 for a landscape video. CC turns captions on or off. Choose a voice and press Play or Animate video. The homepage example includes Heart narration. New narration needs a one-time download of about 90 MB. The speaker mutes both voice and effects in the preview only. Choose No voice to export with sound effects alone.</p>
 <h2>Save the MP4</h2><p>Choose Export MP4 and a quality setting, then Download MP4. On slower devices try 720p. Keep this tab open until your download finishes. A current desktop browser with H.264 and AAC encoding is required.</p>
-<p><a href="/templates/">Browse more scripts →</a></p>`));
+<p><a href="/templates/">Browse more scripts →</a></p>${pathsToExamples()}`));
 page('/about/','About StickmanKit','Learn how StickmanKit turns five sentences into an editable stick figure animation.',article('About StickmanKit',`<p>Jazfox maintains StickmanKit, a free browser editor for teachers, short video creators and anyone with a small story to tell.</p><p>Five lines become five scenes. A rule-based director matches words to actions, settings and objects. You can change a scene or start again with a different script. It works best with everyday actions you can see.</p><p>Preview and video encoding happen on your device. Optional voiceover uses Kokoro. There is no account or cloud project library.</p><a class="yellow" href="/templates/">Explore templates ${i('arrow')}</a>`));
 page('/contact/','Feedback & support | StickmanKit','Prepare a private issue summary for StickmanKit and learn what to try when a video fails.',article('Feedback & support',`<p>For a failed export, try 720p with No voice in a current desktop browser. For an unexpected action, describe which scene needs work.</p><h2>Prepare a feedback note</h2><p>${mail?'Email '+mail+' for help or corrections. Copy the summary below and paste it into your email app.':'Create a local note to keep or share. Email support is not available yet.'} Nothing is sent automatically. Leave out private scripts and personal information.</p>
 <label>Where did it happen?<select id="area"><option>Script</option><option>Preview</option><option>Voice</option><option>MP4 download</option><option>Other</option></select></label>

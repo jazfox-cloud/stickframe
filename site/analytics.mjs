@@ -1,6 +1,6 @@
 // Basic consent mode. Never forward editor state, location.search, download names or form values.
 const id='G-XSN4S4GN5M',origin='https://stickmankit.com',key='sk-analytics-v1';
-const paths=['/','/templates/','/how-to-make-stick-figure-animation/','/privacy/','/about/','/terms/','/contact/'];
+const paths=['/','/templates/','/stick-figure-explainer-video/','/stick-figure-animation-for-youtube-shorts/','/how-to-make-stick-figure-animation/','/privacy/','/about/','/terms/','/contact/'];
 const ads={ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'};
 const canonical=document.querySelector('link[rel=canonical]')?.href;
 const path=location.pathname;
@@ -65,7 +65,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     try{choose(localStorage.getItem(key),false)}catch{disable()}
   });
   document.addEventListener('click',e=>{
-    const a=e.target.closest?.('a.card');
+    const a=e.target.closest?.('a.card, a[data-example]');
     if(a&&/^\/\?template=[a-z-]+$/.test(a.getAttribute('href')))
       track('select_content',{content_type:'template',item_id:a.getAttribute('href').split('=')[1]});
   });

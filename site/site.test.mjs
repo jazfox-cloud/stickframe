@@ -16,11 +16,12 @@ setPath2D(Path2D);
 const root=new URL('../kit-static/',import.meta.url);
 const read=file=>readFileSync(new URL(file,root),'utf8');
 
-test('template links and four balanced categories',()=>{
-  assert.equal(new Set(templates.map(t=>t.id)).size,16);
+test('unique template links and four populated categories',()=>{
+  assert.equal(new Set(templates.map(t=>t.id)).size,19);
   const groups=new Set(templates.map(t=>t.category));
   assert.equal(groups.size,4);
-  for(const g of groups)assert.equal(templates.filter(t=>t.category===g).length,4);
+  for(const g of groups)assert.ok(templates.filter(t=>t.category===g).length>=4);
+  assert.deepEqual(templates.filter(t=>t.ratio==='portrait').map(t=>t.id),['phone']);
   const page=read('templates/index.html');
   for(const {id,lines} of templates){
     assert.ok(page.includes('href="/?template='+id+'"'));
@@ -37,7 +38,7 @@ test('index directives match the build, pages have local assets and valid links'
   assert.match(read('_headers'),/X-Robots-Tag: noindex/);
   }
   const routes=Array.from(read('sitemap.xml').matchAll(/<loc>https:\/\/stickmankit\.com\/([^<]*)<\/loc>/g),m=>m[1]);
-  assert.equal(new Set(routes).size,7);
+  assert.equal(new Set(routes).size,9);
   for(const url of [...routes,'404.html']){
     const html=read(url==='404.html'?url:url+'index.html');
     assert.equal(html.match(/<h1>/g)?.length,1);
@@ -111,7 +112,7 @@ function consent(origin='https://stickmankit.com',pathname='/'){
   window.self=window.top=window;
   window.addEventListener=(k,f)=>listeners[k]=f;
   const el=k=>elements[k]??={hidden:true,focus(){}};
-  const document={set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com/'}),
+  const document={set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
     getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
   const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
   runInNewContext(read('analytics.mjs'),{window,document,localStorage,location:{origin,pathname,search:'?script=do-not-export',hash:'#private'}});
@@ -184,3 +185,41 @@ test('the starter script ships with five distinct, audible mono Heart clips',()=
   }
   assert.equal(clips.size,5);
 });
+
+for(const [path,id,width,height] of [
+  ['/stick-figure-explainer-video/','growth',1280,720],
+  ['/stick-figure-animation-for-youtube-shorts/','phone',720,1280]
+]){
+ test(id+' has a crawlable script, accurate chapter times, matching video and editor links',()=>{
+  const html=read(path.slice(1)+'index.html');
+  assert.ok(read('sitemap.xml').includes('<loc>https://stickmankit.com'+path+'</loc>'));
+  for(const owner of ['index.html','templates/index.html','how-to-make-stick-figure-animation/index.html']){
+    assert.ok(read(owner).includes('href="'+path+'"'),owner);
+  }
+  const template=templates.find(t=>t.id===id);
+  assert.equal(template.ratio,width>height?'wide':'portrait');
+  assert.ok(html.includes('width="'+width+'" height="'+height+'" src="/'+id+'.mp4"'));
+  assert.equal(html.split('href="/?template='+id+'"').length-1,2);
+  const parts=[...html.matchAll(/data-start="([\d.]+)"><b>\d<\/b>([^<]+)<\/button>/g)];
+  assert.deepEqual(parts.map(m=>m[2]),template.lines);
+  let seconds=0;
+  for(const [,start,line] of parts){
+   assert.equal(start,seconds.toFixed(2));
+   seconds+=line.split(' ').length/2.5+.32;
+  }
+  assert.equal(Math.round(seconds+.13),16);
+  assert.ok(html.includes('No watermark'));
+ });
+ test(id+' respects consent on its own canonical URL',()=>{
+  const c=consent(undefined,path);
+  const choose=()=>c.listeners.click({target:{closest:()=>({getAttribute:()=> '/?template='+id})}});
+  choose();assert.equal(c.tags.length,0);
+  c.el('accept').onclick();choose();
+  const rows=()=>c.events().filter(e=>e[0]==='event');
+  assert.deepEqual(Array.from(rows(),r=>r[1]),['page_view','select_content']);
+  assert.equal(rows()[0][2].page_location,'https://stickmankit.com'+path);
+  assert.equal(rows()[1][2].item_id,id);
+  assert.doesNotMatch(JSON.stringify(rows()),/do-not-export|private/);
+  c.el('decline').onclick();choose();assert.equal(rows().length,2);
+ });
+}

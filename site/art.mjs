@@ -10,7 +10,7 @@ import {templates} from './templates.mjs';
 setPath2D(Path2D);globalThis.Path2D=Path2D;
 export function posters(dest){
  mkdirSync(dest,{recursive:true});
- const covers={key:2,bounce:2,bag:2,rain:1,desk:1,coffee:2,door:2,practice:0,tomorrow:3,wheel:1,growth:3};
+ const covers={phone:1,recall:2,bus:1,key:2,bounce:2,bag:2,rain:1,desk:1,coffee:2,door:2,practice:0,tomorrow:3,wheel:1,growth:3};
  for(const template of templates){
   const b=normalizeStoryboard(fromScript(template.lines.join('\n')));
   const scene=b.scenes[covers[template.id]||0];
