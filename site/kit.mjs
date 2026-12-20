@@ -125,7 +125,7 @@ export function bind({stopPlayback,clearDownload,redraw,seek,fromScript,setSound
     $('preview').width=wide()?1920:1080;
     $('preview').height=wide()?1080:1920;
   }
-  $('ratio').value=template.ratio;
+  $('ratio').value=template.id==='key' && location.hash==='#portrait' ? 'portrait' : template.ratio;
   sizePreview();
   $('ratio').onchange=()=>{
     stopPlayback();clearDownload();sizePreview();redraw();

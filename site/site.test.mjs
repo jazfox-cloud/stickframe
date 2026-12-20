@@ -107,15 +107,16 @@ test('Pages build includes the real mobile icons and rejects regressions in isol
 });
 
 import {runInNewContext} from 'node:vm';
-function consent(origin='https://stickmankit.com',pathname='/'){
+function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=new Map(),search='?script=do-not-export',prior){
   const elements={},listeners={},tags=[],values={},window={},expired=[];
   window.self=window.top=window;
   window.addEventListener=(k,f)=>listeners[k]=f;
   const el=k=>elements[k]??={hidden:true,focus(){}};
-  const document={set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
+  if(prior)values['sk-analytics-v1']=prior;
+  const document={body:{dataset:{templates:templates.map(t=>t.id).join(' ')}},set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
     getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
   const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
-  runInNewContext(read('analytics.mjs'),{window,document,localStorage,location:{origin,pathname,search:'?script=do-not-export',hash:'#private'}});
+  runInNewContext(read('analytics.mjs'),{window,document,localStorage,sessionStorage:{getItem:k=>sessionStorage.get(k),setItem:(k,v)=>sessionStorage.set(k,v),removeItem:k=>sessionStorage.delete(k)},location:{origin,pathname,search,hash:'#private'}});
   return {el,tags,listeners,values,expired,events:()=>window.dataLayer?.map(a=>Array.from(a))||[]};
 }
 test('analytics never starts on previews, unknown paths or before opt-in',()=>{
@@ -223,3 +224,69 @@ for(const [path,id,width,height] of [
   c.el('decline').onclick();choose();assert.equal(rows().length,2);
  });
 }
+
+test('every rendered editor route counts one choice after consent and none after withdrawal',()=>{
+ let count=0;
+ for(const path of ['/','/templates/','/how-to-make-stick-figure-animation/','/stick-figure-animation-for-youtube-shorts/','/stick-figure-explainer-video/']){
+   const c=consent(undefined,path);
+   const html=read(path.slice(1)+'index.html');
+   const choices=()=>c.events().filter(row=>row[1]==='select_content');
+   for(const [,href,id] of html.matchAll(/<a [^>]*href="(\/\?template=([\w-]+)[^"]*)"/g)){
+     const click=()=>c.listeners.click({target:{closest:s=>s==='a[href]'?{getAttribute:()=>href}:null}});
+     const n=choices().length;
+     click();assert.equal(choices().length,n);
+     c.el('accept').onclick();click();assert.equal(choices().length,n+1,href);
+     assert.equal(choices().at(-1)[2].item_id,id);
+     c.el('decline').onclick();click();assert.equal(choices().length,n+1);
+     count++;
+   }
+ }
+ assert.equal(count,49);
+});
+test('sample and editor events are separate, carry only known context and never accept arbitrary slugs',()=>{
+ const tab=new Map();
+ const c=consent(undefined,'/how-to-make-stick-figure-animation/',tab);
+ const click=href=>c.listeners.click({target:{closest:()=>({getAttribute:()=>href,hasAttribute:()=>true})}});
+ const rows=x=>x.events().filter(r=>r[0]==='event');
+ c.el('accept').onclick();click('/?template=do-not-export');click('/other.mp4');
+ click('/key.mp4');click('/?template=key#portrait');
+ assert.deepEqual(Array.from(rows(c),r=>r[1]),['page_view','sample_download_click','select_content']);
+ assert.equal(tab.size,1);
+ const editor=consent(undefined,'/',tab,'?template=key','allow');
+ assert.equal(tab.size,0);
+ editor.listeners.editor_first_play();editor.listeners.video_export_ready();
+ assert.equal(rows(editor).at(-1)[2].entry_page,'guide');
+ assert.equal(rows(editor).at(-1)[2].item_id,'key');
+ editor.el('decline').onclick();editor.listeners.editor_first_play();
+ assert.equal(rows(editor).length,3);
+ click('/?template=key');c.el('decline').onclick();assert.equal(tab.size,0);
+ assert.doesNotMatch(JSON.stringify(c.events()),/private|do-not-export|\.mp4/);
+ for(const record of [['/', 'key',0],['/','phone',Date.now()],['/invalid','key',Date.now()]]){
+   tab.set('sk-next-template',JSON.stringify(record));
+   assert.equal(rows(consent(undefined,'/',tab,'?template=key','allow'))[0][2].entry_page,undefined);
+ }
+});
+test('sample download matches its video and tutorial preset is scoped to the guide',()=>{
+ for(const [page,id] of [['how-to-make-stick-figure-animation','key'],['stick-figure-animation-for-youtube-shorts','phone'],['stick-figure-explainer-video','growth']]){
+   const html=read(page+'/index.html');
+   assert.ok(html.includes('download="stickmankit-'+id+'.mp4" href="/'+id+'.mp4"'));
+   assert.ok(html.includes('src="/'+id+'.mp4"'));
+   assert.ok(html.includes('class="sample-error" role="status"'));
+   assert.equal(html.includes('/?template=key#portrait'),id==='key');
+ }
+ assert.ok(!read('templates/index.html').includes('#portrait'));
+});
+
+test('the template landing page answers script and download questions without adding indexable variants',()=>{
+  const page=read('templates/index.html');
+  assert.ok(page.includes(templates.length+' five-scene scripts'));
+  assert.ok(page.includes('Which template works for a lesson or a short story?'));
+  assert.ok(page.includes('What can I edit and download?'));
+  assert.ok(!read('sitemap.xml').includes('?template='));
+  const stats=read('analytics.mjs');
+  assert.ok(stats.includes('editor_first_play'));
+  assert.ok(stats.includes('sample_first_play'));
+  for(const file of ['index.html','templates/index.html','app.mjs','pages.mjs','sitemap.xml']){
+    assert.doesNotMatch(read(file),/labopen|\/lab\/|Test checkout|fixture\.sqlite|Simulate payment/);
+  }
+});

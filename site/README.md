@@ -26,3 +26,9 @@ Open [the local editor](http://127.0.0.1:8936/). Only the generated `kit-static/
 ## Git-backed Pages
 
 The Pages project uses the repository root, branch `site/stickmankit`, command `sh site/pages-build.sh`, output `kit-static`, Node 22 and `SKIP_DEPENDENCY_INSTALL=1`. Static assets only. The build installs the two scoped lockfiles, independent of the CLI renderer and its weights. Other branches default to noindex. A public build includes the verified contact alias. The alias and mail destination are managed separately in Cloudflare Email Routing. Never commit forwarding destinations, API tokens or private receipts.
+
+## Examples and measurement
+
+The key tutorial links to `/?template=key#portrait`. The gallery keeps the wide preset. Narration is optional. Each sample link downloads the compressed file shown by the player. Check the sizes and captions after replacing any video.
+
+Keep consented sample_first_play and sample_download_click separate from editor_first_play (first frame playing per document), animation_preview (the existing Animate flow) and video_export_ready (the browser requested a download). None confirms a saved file. select_content covers template links including expanded scripts. A short-lived same-tab handoff accepts only a public entry category and matching template ID within one minute. Query text is never forwarded. Without consent or session storage do not infer the preceding page. Test the DOM paths, blocked media recovery, consent withdrawal and actual downloads before a public update.

@@ -173,6 +173,10 @@ footer nav{font-size:14px;gap:17px}article{margin:40px auto;font-size:16px}artic
 @media(max-width:880px){.viewer:not(.expanded) #mobileExport{display:flex;width:100%;margin-top:14px}}
 @media(max-width:640px){.lesson{display:block}.lesson video{display:block;width:min(76%,260px);margin:0 auto 24px}}
 .example-film{text-align:center}
+.sample-tools,.lesson .sample-note{font-size:14px;line-height:1.55;color:var(--muted);margin-top:12px}
+.sample-tools a,.sample-error button{display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
+.sample-error{background:#fff3cc;color:var(--ink);padding:4px 10px;border-radius:10px}
+.sample-error button{margin:0;padding:0 2px}
 .example-film button{margin-top:10px}
 @media(max-width:640px){.example-film{margin-bottom:28px}.lesson video{margin-bottom:0}}
 .inputHint{font-size:13px;margin:10px 0 0}

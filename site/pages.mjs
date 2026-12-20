@@ -21,13 +21,28 @@ if(copy)copy.onclick=async()=>{
  try{await navigator.clipboard.writeText(out.textContent);status.textContent='Copied. Nothing has been sent.'}
  catch{window.getSelection().selectAllChildren(out);status.textContent='Use the copy command on your device.'}
 };
+const player=document.querySelector('.lesson video,.demo video');
+const failure=document.querySelector('.sample-error');
+let cue=0;
+async function playSample(at){
+ cue=at;
+ try{
+   if(player.error)player.load();
+   if(at!=null)player.currentTime=at;
+   await player.play();
+ }catch(e){if(e.name!=='AbortError')failure.hidden=false}
+}
+if(player&&failure){
+ failure.querySelector('button').onclick=()=>playSample(cue);
+ player.addEventListener('error',()=>failure.hidden=false);
+ player.addEventListener('playing',()=>{failure.hidden=true;cue=undefined});
+}
 const movie=document.querySelector('.lesson video');
 if(movie){
  const watch=document.querySelector('#playExample');
  watch.onclick=async()=>{
    if(!movie.paused)return movie.pause();
-   try{await movie.play()}
-   catch{watch.textContent='Try the video controls'}
+   await playSample();
  };
  movie.addEventListener('play',()=>watch.textContent='Pause example');
  movie.addEventListener('pause',()=>watch.textContent=movie.ended?'Replay example':'Play example');
@@ -37,9 +52,7 @@ const sample=document.querySelector('.demo video');
 if(sample){
  const shots=[...document.querySelectorAll('.script-sheet button[data-start]')];
  for(const shot of shots)shot.onclick=async()=>{
-   sample.currentTime=Number(shot.dataset.start);
-   try{await sample.play()}
-   catch{sample.focus()}
+   await playSample(Number(shot.dataset.start));
    if(matchMedia('(max-width:880px)').matches)sample.scrollIntoView({block:'center'});
  };
  sample.addEventListener('timeupdate',()=>{

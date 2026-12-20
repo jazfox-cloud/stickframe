@@ -448,6 +448,7 @@ function playPreview(index) {
   playSelection(index);
 }
 
+let firstFramePlayed=false;
 function startPlayback(from,end=timeline?.total) {
   if (!timeline) return;
   if (from >= timeline.total - 0.05) from = 0;
@@ -468,6 +469,10 @@ function startPlayback(from,end=timeline?.total) {
       return;
     }
     drawAt(playhead);
+    if(kit&&!firstFramePlayed){
+      firstFramePlayed=true;
+      document.dispatchEvent(new Event('editor_first_play'));
+    }
     rafId = requestAnimationFrame(tick);
   };
   rafId = requestAnimationFrame(tick);

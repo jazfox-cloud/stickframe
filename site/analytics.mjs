@@ -13,8 +13,31 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   window.gtag=gtag;
   gtag('consent','default',{...ads,analytics_storage:'denied'});
   const page={page_location:canonical,page_referrer:'',page_title:document.title};
+  const ids=new Set((document.body.dataset.templates||'').split(' '));
+  const sources=new Map([['/','maker'],['/templates/','gallery'],['/how-to-make-stick-figure-animation/','guide'],
+    ['/stick-figure-explainer-video/','lesson'],['/stick-figure-animation-for-youtube-shorts/','short']]);
+  const handoff='sk-next-template';
+  let entry={};
+  function template(href){
+    const id=/^\/\?template=([a-z-]+)(?:#portrait)?$/.exec(href)?.[1];
+    return ids.has(id)?id:null;
+  }
+  function forget(){
+    try{sessionStorage.removeItem(handoff)}catch{}
+  }
+  function consume(){
+    try{
+      const value=sessionStorage.getItem(handoff);
+      forget();
+      if(!value||path!=='/')return;
+      const [from,id,at]=JSON.parse(value);
+      const age=Date.now()-at;
+      if(sources.has(from)&&id&&template(path+location.search)===id&&age>=0&&age<60000)
+        entry={entry_page:sources.get(from),item_id:id};
+    }catch{}
+  }
   function track(name,params={}){
-    if(enabled)gtag('event',name,{...page,...params,send_to:id});
+    if(enabled)gtag('event',name,{...page,...entry,...params,send_to:id});
   }
   function enable(){
     if(enabled)return;
@@ -34,6 +57,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     document.head.appendChild(tag);
   }
   function disable(){
+    forget();entry={};
     window['ga-disable-'+id]=true;
     if(enabled)gtag('consent','update',{...ads,analytics_storage:'denied'});
     enabled=false;
@@ -58,6 +82,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   document.getElementById('accept').onclick=()=>choose('allow',true);
   let saved;
   try{saved=localStorage.getItem(key)}catch{}
+  if(saved==='allow')consume();
   if(['allow','deny'].includes(saved))choose(saved,false);else prompt.hidden=false;
   window.addEventListener('storage',e=>{if(e.key===key||!e.key)choose(e.newValue,false)});
   window.addEventListener('pageshow',e=>{
@@ -65,11 +90,22 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     try{choose(localStorage.getItem(key),false)}catch{disable()}
   });
   document.addEventListener('click',e=>{
-    const a=e.target.closest?.('a.card, a[data-example]');
-    if(a&&/^\/\?template=[a-z-]+$/.test(a.getAttribute('href')))
-      track('select_content',{content_type:'template',item_id:a.getAttribute('href').split('=')[1]});
+    if(!enabled||e.defaultPrevented)return;
+    const a=e.target.closest?.('a[href]');
+    if(!a)return;
+    const href=a.getAttribute('href');
+    const selected=template(href);
+    if(selected&&sources.has(path)){
+      if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!a.target){
+        try{sessionStorage.setItem(handoff,JSON.stringify([path,selected,Date.now()]))}catch{}
+      }
+      track('select_content',{content_type:'template',item_id:selected,entry_page:sources.get(path),transport_type:'beacon'});
+    }
+    const sample=/^\/(phone|growth|key)\.mp4$/.exec(href);
+    if(sample&&a.hasAttribute('download'))track('sample_download_click',{item_id:sample[1]});
   });
-  for(const event of ['animation_preview','video_export_ready']){
+  document.querySelector('video')?.addEventListener?.('playing',()=>track('sample_first_play'),{once:true});
+  for(const event of ['animation_preview','editor_first_play','video_export_ready']){
     document.addEventListener(event,()=>track(event));
   }
 }
