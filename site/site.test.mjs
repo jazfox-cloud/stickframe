@@ -107,7 +107,7 @@ test('Pages build includes the real mobile icons and rejects regressions in isol
 });
 
 import {runInNewContext} from 'node:vm';
-function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=new Map(),search='?script=do-not-export',prior){
+function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=new Map(),search='?script=do-not-export',prior,clock=Date){
   const elements={},listeners={},tags=[],values={},window={},expired=[];
   window.self=window.top=window;
   window.addEventListener=(k,f)=>listeners[k]=f;
@@ -116,7 +116,7 @@ function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=ne
   const document={body:{dataset:{templates:templates.map(t=>t.id).join(' ')}},set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
     getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
   const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
-  runInNewContext(read('analytics.mjs'),{window,document,localStorage,sessionStorage:{getItem:k=>sessionStorage.get(k),setItem:(k,v)=>sessionStorage.set(k,v),removeItem:k=>sessionStorage.delete(k)},location:{origin,pathname,search,hash:'#private'}});
+  runInNewContext(read('analytics.mjs'),{window,document,localStorage,URLSearchParams,Date:clock,sessionStorage:{getItem:k=>sessionStorage.get(k),setItem:(k,v)=>sessionStorage.set(k,v),removeItem:k=>sessionStorage.delete(k)},location:{origin,pathname,search,hash:'#private'}});
   return {el,tags,listeners,values,expired,events:()=>window.dataLayer?.map(a=>Array.from(a))||[]};
 }
 test('analytics never starts on previews, unknown paths or before opt-in',()=>{
@@ -289,4 +289,102 @@ test('the template landing page answers script and download questions without ad
   for(const file of ['index.html','templates/index.html','app.mjs','pages.mjs','sitemap.xml']){
     assert.doesNotMatch(read(file),/labopen|\/lab\/|Test checkout|fixture\.sqlite|Simulate payment/);
   }
+});
+
+const shortsPath='/stick-figure-animation-for-youtube-shorts/';
+const shortsQuery='?utm_source=youtube&utm_medium=organic_social&utm_campaign=stickmankit_shorts&utm_content=channel_profile';
+const promoRows=c=>c.events().filter(e=>e[0]==='event'&&e[1].startsWith('yt_shorts_'));
+const follow=(c,href,options={})=>c.listeners.click({...options,target:{closest:()=>({getAttribute:()=>href,hasAttribute:()=>true})}});
+
+test('the channel link counts a consented visitor, then only finished editor exports across internal links',()=>{
+  const tab=new Map(),landing=consent(undefined,shortsPath,tab,shortsQuery+'&script=do-not-export');
+  follow(landing,'/?template=phone');
+  assert.equal(tab.size,0);assert.equal(landing.tags.length,0);
+  landing.el('accept').onclick();landing.el('accept').onclick();
+  follow(landing,'/phone.mp4');follow(landing,'/templates/');
+  assert.deepEqual(Array.from(promoRows(landing),r=>r[1]),['yt_shorts_visit']);
+  assert.equal(promoRows(landing)[0][2].page_location,'https://stickmankit.com'+shortsPath);
+  const gallery=consent(undefined,'/templates/',tab,'','allow');
+  follow(gallery,'/?template=key');
+  const maker=consent(undefined,'/',tab,'?template=key','allow');
+  maker.listeners.editor_first_play();maker.listeners.animation_preview();
+  assert.equal(promoRows(gallery).length+promoRows(maker).length,0);
+  for(let n=0;n<2;n++)maker.listeners.video_export_ready({detail:'do-not-export.mp4'});
+  assert.equal(maker.events().filter(r=>r[1]==='video_export_ready').length,2);
+  assert.deepEqual(Array.from(promoRows(maker),r=>[r[1],r[2].entry_page,r[2].item_id]),[
+    ['yt_shorts_export_ready','gallery','key'],['yt_shorts_export_ready','gallery','key']]);
+  assert.doesNotMatch(JSON.stringify([landing.events(),gallery.events(),maker.events(),[...tab]]),/utm_|channel_profile|do-not-export|private|\.mp4/);
+});
+
+test('ordinary Shorts page views, lookalikes and conflicting campaign parameters never count as YouTube',()=>{
+  for(const query of ['', '?utm_source=youtube',shortsQuery.replace('youtube','youtube.fake'),
+    shortsQuery.replace('organic_social','paid'),shortsQuery.replace('stickmankit_shorts','other'),
+    shortsQuery.replace('channel_profile','private'),shortsQuery+'&utm_content=channel_profile',
+    shortsQuery+'&utm_source=unrelated']){
+    const tab=new Map(),landing=consent(undefined,shortsPath,tab,query,'allow');
+    follow(landing,'/?template=phone');
+    const maker=consent(undefined,'/',tab,'?template=phone','allow');
+    maker.listeners.video_export_ready();
+    assert.equal(maker.events().at(-1)[2].entry_page,'short');
+    assert.equal(promoRows(landing).length+promoRows(maker).length,0,query);
+  }
+});
+
+test('Shorts attribution expires 30 minutes from the visit and never follows a different destination or campaign',()=>{
+  for(const reason of ['valid','expired','future','different','other campaign','new tab','expired click','modified']){
+    let now=Date.now();
+    class Clock extends Date{static now(){return now}}
+    const tab=new Map(),landing=consent(undefined,shortsPath,tab,shortsQuery,'allow',Clock);
+    assert.equal(promoRows(landing).length,1);
+    follow(landing,'/?template=phone',{metaKey:reason==='modified'});
+    if(reason==='expired click')now+=60000;
+    const search=reason==='different'?'?template=key':reason==='other campaign'?'?template=phone&utm_source=other':'?template=phone';
+    const maker=consent(undefined,'/',reason==='new tab'?new Map():tab,search,'allow',Clock);
+    now+=reason==='expired'?1800000:reason==='future'?-1:1799999;
+    maker.listeners.video_export_ready();
+    assert.equal(promoRows(maker).length,reason==='valid'?1:0,reason);
+  }
+});
+
+test('consent refusal, withdrawal and unavailable storage prevent cross-page source reuse',()=>{
+  const tab=new Map(),landing=consent(undefined,shortsPath,tab,shortsQuery);
+  landing.el('decline').onclick();follow(landing,'/?template=phone');
+  assert.equal(tab.size,0);assert.equal(landing.tags.length,0);
+  landing.el('accept').onclick();follow(landing,'/?template=phone');
+  assert.equal(promoRows(landing).length,1);
+  landing.listeners.storage({key:'sk-analytics-v1',newValue:'deny'});
+  assert.equal(tab.size,0);
+  const maker=consent(undefined,'/',tab,'?template=phone','allow');
+  maker.listeners.video_export_ready();assert.equal(promoRows(maker).length,0);
+  const blocked=()=>{throw Error('storage blocked')},none={get:blocked,set:blocked,delete:blocked};
+  const page=consent(undefined,shortsPath,none,shortsQuery,'allow');
+  follow(page,'/?template=phone');assert.equal(promoRows(page).length,1);
+  const editor=consent(undefined,'/',none,'?template=phone','allow');
+  editor.listeners.video_export_ready();assert.equal(promoRows(editor).length,0);
+  assert.equal(editor.events().at(-1)[1],'video_export_ready');
+});
+
+test('a tagged editor works without storage, and withdrawing stops attribution even after consent resumes',()=>{
+  const blocked=()=>{throw Error('storage blocked')};
+  const c=consent(undefined,'/',{get:blocked,set:blocked,delete:blocked},shortsQuery.replace('channel_profile','01_key')+'&template=key','allow');
+  c.listeners.video_export_ready();
+  assert.deepEqual(Array.from(promoRows(c),r=>r[1]),['yt_shorts_visit','yt_shorts_export_ready']);
+  c.el('decline').onclick();c.listeners.video_export_ready();c.el('accept').onclick();c.listeners.video_export_ready();
+  assert.equal(promoRows(c).length,2);
+  assert.match(read('privacy/index.html'),/YouTube Shorts/);
+  assert.match(read('privacy/index.html'),/30 minutes/);
+});
+
+test('the actual phone link consumes the source once, including a first opt-in on the landing page',()=>{
+  const tab=new Map(),landing=consent(undefined,shortsPath,tab,shortsQuery);
+  landing.el('accept').onclick();
+  follow(landing,'/?template=phone');
+  assert.doesNotMatch(JSON.stringify([...tab]),/utm_|channel_profile|do-not-export|private/);
+  const editor=()=>consent(undefined,'/',tab,'?template=phone','allow');
+  const first=editor();first.listeners.video_export_ready();
+  assert.equal(tab.size,0);
+  assert.equal(promoRows(first)[0][2].entry_page,'short');
+  assert.equal(promoRows(first)[0][2].item_id,'phone');
+  const direct=editor();direct.listeners.video_export_ready();
+  assert.equal(promoRows(direct).length,0);
 });

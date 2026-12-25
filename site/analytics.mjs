@@ -16,23 +16,50 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   const ids=new Set((document.body.dataset.templates||'').split(' '));
   const sources=new Map([['/','maker'],['/templates/','gallery'],['/how-to-make-stick-figure-animation/','guide'],
     ['/stick-figure-explainer-video/','lesson'],['/stick-figure-animation-for-youtube-shorts/','short']]);
-  const handoff='sk-next-template';
-  let entry={};
+  const handoff='sk-next-template',shortsHandoff='sk-next-shorts';
+  const navigationLimit=60_000,shortsWindow=30*60_000;
+  let entry={},shortsAt=0;
   function template(href){
     const id=/^\/\?template=([a-z-]+)(?:#portrait)?$/.exec(href)?.[1];
     return ids.has(id)?id:null;
   }
-  function forget(){
-    try{sessionStorage.removeItem(handoff)}catch{}
+  function forget(name){
+    try{sessionStorage.removeItem(name)}catch{}
+  }
+  // One tab, one internal link at a time. Never store a raw query or referrer.
+  function recent(at,limit){
+    const age=Date.now()-at;
+    return Number.isSafeInteger(at)&&at>0&&age>=0&&age<limit;
+  }
+  function shortsArrival(){
+    const query=new URLSearchParams(location.search);
+    const one=k=>query.getAll('utm_'+k).length===1?query.get('utm_'+k):null;
+    const content=one('content');
+    const numbered=/^\d{2}_([a-z-]+)$/.exec(content);
+    const tagged=one('source')==='youtube'&&one('medium')==='organic_social'&&
+      one('campaign')==='stickmankit_shorts'&&(content==='channel_profile'||(numbered&&ids.has(numbered[1])));
+    let pending;
+    try{
+      pending=sessionStorage.getItem(shortsHandoff);
+      forget(shortsHandoff);
+    }catch{}
+    if(tagged){
+      shortsAt=Date.now();
+      return true;
+    }
+    if(pending)try{
+      const [start,to,click]=JSON.parse(pending);
+      if(to===path+location.search&&recent(click,navigationLimit)&&recent(start,shortsWindow))shortsAt=start;
+    }catch{}
+    return false;
   }
   function consume(){
     try{
       const value=sessionStorage.getItem(handoff);
-      forget();
+      forget(handoff);
       if(!value||path!=='/')return;
       const [from,id,at]=JSON.parse(value);
-      const age=Date.now()-at;
-      if(sources.has(from)&&id&&template(path+location.search)===id&&age>=0&&age<60000)
+      if(sources.has(from)&&id&&template(path+location.search)===id&&recent(at,navigationLimit))
         entry={entry_page:sources.get(from),item_id:id};
     }catch{}
   }
@@ -51,13 +78,14 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     gtag('js',new Date());
     gtag('config',id,settings);
     track('page_view');
+    if(shortsArrival())track('yt_shorts_visit');
     const tag=document.createElement('script');
     tag.async=true;tag.referrerPolicy='no-referrer';
     tag.src='https://www.googletagmanager.com/gtag/js?id='+id;
     document.head.appendChild(tag);
   }
   function disable(){
-    forget();entry={};
+    forget(handoff);forget(shortsHandoff);entry={};shortsAt=0;
     window['ga-disable-'+id]=true;
     if(enabled)gtag('consent','update',{...ads,analytics_storage:'denied'});
     enabled=false;
@@ -95,8 +123,13 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     if(!a)return;
     const href=a.getAttribute('href');
     const selected=template(href);
+    const sameTab=!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!a.target;
+    if(sameTab&&recent(shortsAt,shortsWindow)&&(selected||paths.includes(href))){
+      const to=selected?'/?template='+selected:href;
+      try{sessionStorage.setItem(shortsHandoff,JSON.stringify([shortsAt,to,Date.now()]))}catch{}
+    }
     if(selected&&sources.has(path)){
-      if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!a.target){
+      if(sameTab){
         try{sessionStorage.setItem(handoff,JSON.stringify([path,selected,Date.now()]))}catch{}
       }
       track('select_content',{content_type:'template',item_id:selected,entry_page:sources.get(path),transport_type:'beacon'});
@@ -106,6 +139,9 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   });
   document.querySelector('video')?.addEventListener?.('playing',()=>track('sample_first_play'),{once:true});
   for(const event of ['animation_preview','editor_first_play','video_export_ready']){
-    document.addEventListener(event,()=>track(event));
+    document.addEventListener(event,()=>{
+      track(event);
+      if(event==='video_export_ready'&&recent(shortsAt,shortsWindow))track('yt_shorts_export_ready');
+    });
   }
 }
