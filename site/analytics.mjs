@@ -17,8 +17,8 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   const sources=new Map([['/','maker'],['/templates/','gallery'],['/how-to-make-stick-figure-animation/','guide'],
     ['/stick-figure-explainer-video/','lesson'],['/stick-figure-animation-for-youtube-shorts/','short']]);
   const handoff='sk-next-template',shortsHandoff='sk-next-shorts';
-  const navigationLimit=60_000,shortsWindow=30*60_000;
-  let entry={},shortsAt=0;
+  const navigationLimit=60_000,campaignWindow=30*60_000;
+  let entry={},shortsAt=0,challengeAt=0,endingCounted=false;
   function template(href){
     const id=/^\/\?template=([a-z-]+)(?:#portrait)?$/.exec(href)?.[1];
     return ids.has(id)?id:null;
@@ -31,8 +31,18 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     const age=Date.now()-at;
     return Number.isSafeInteger(at)&&at>0&&age>=0&&age<limit;
   }
-  function shortsArrival(){
+  function campaignArrival(){
     const query=new URLSearchParams(location.search);
+    if(query.has('challenge')){
+      forget(shortsHandoff);
+      if(path==='/'&&query.getAll('template').length===1&&query.get('template')==='phone'&&
+         query.getAll('challenge').length===1&&query.get('challenge')==='x5'&&
+         ![...query.keys()].some(k=>k.toLowerCase().startsWith('utm_'))){
+        challengeAt=Date.now();
+        track('x_challenge_visit');
+      }
+      return;
+    }
     const one=k=>query.getAll('utm_'+k).length===1?query.get('utm_'+k):null;
     const content=one('content');
     const numbered=/^\d{2}_([a-z-]+)$/.exec(content);
@@ -45,13 +55,13 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     }catch{}
     if(tagged){
       shortsAt=Date.now();
-      return true;
+      track('yt_shorts_visit');
+      return;
     }
     if(pending)try{
       const [start,to,click]=JSON.parse(pending);
-      if(to===path+location.search&&recent(click,navigationLimit)&&recent(start,shortsWindow))shortsAt=start;
+      if(to===path+location.search&&recent(click,navigationLimit)&&recent(start,campaignWindow))shortsAt=start;
     }catch{}
-    return false;
   }
   function consume(){
     try{
@@ -78,14 +88,14 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     gtag('js',new Date());
     gtag('config',id,settings);
     track('page_view');
-    if(shortsArrival())track('yt_shorts_visit');
+    campaignArrival();
     const tag=document.createElement('script');
     tag.async=true;tag.referrerPolicy='no-referrer';
     tag.src='https://www.googletagmanager.com/gtag/js?id='+id;
     document.head.appendChild(tag);
   }
   function disable(){
-    forget(handoff);forget(shortsHandoff);entry={};shortsAt=0;
+    forget(handoff);forget(shortsHandoff);entry={};shortsAt=0;challengeAt=0;
     window['ga-disable-'+id]=true;
     if(enabled)gtag('consent','update',{...ads,analytics_storage:'denied'});
     enabled=false;
@@ -124,7 +134,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     const href=a.getAttribute('href');
     const selected=template(href);
     const sameTab=!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!a.target;
-    if(sameTab&&recent(shortsAt,shortsWindow)&&(selected||paths.includes(href))){
+    if(sameTab&&recent(shortsAt,campaignWindow)&&(selected||paths.includes(href))){
       const to=selected?'/?template='+selected:href;
       try{sessionStorage.setItem(shortsHandoff,JSON.stringify([shortsAt,to,Date.now()]))}catch{}
     }
@@ -138,10 +148,19 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     if(sample&&a.hasAttribute('download'))track('sample_download_click',{item_id:sample[1]});
   });
   document.querySelector('video')?.addEventListener?.('playing',()=>track('sample_first_play'),{once:true});
+  function countEnding(){
+    if(!enabled||!recent(challengeAt,campaignWindow))return;
+    if(!endingCounted){track('x_ending_changed');endingCounted=true}
+  }
+  document.addEventListener('phone_ending_applied',countEnding);
   for(const event of ['animation_preview','editor_first_play','video_export_ready']){
-    document.addEventListener(event,()=>{
+    document.addEventListener(event,e=>{
       track(event);
-      if(event==='video_export_ready'&&recent(shortsAt,shortsWindow))track('yt_shorts_export_ready');
+      if(e?.detail===true&&recent(challengeAt,campaignWindow)){
+        countEnding();
+        if(event==='video_export_ready')track('x_export_ready');
+      }
+      if(event==='video_export_ready'&&recent(shortsAt,campaignWindow))track('yt_shorts_export_ready');
     });
   }
 }

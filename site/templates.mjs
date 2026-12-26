@@ -116,3 +116,14 @@ const list=[
  'Your friend hands the phone back to you.']
 ];
 export const templates=list.map(([id,title,category,...lines])=>({id,title,category,lines,ratio:id==='phone'?'portrait':'wide'}));
+
+// Compare locally against the public template. Only the boolean leaves the editor.
+export function changedEnding(board){
+  const original=templates.find(t=>t.id==='phone').lines;
+  const lines=board.scenes.map(s=>s.narration.trim().replace(/\s+/g,' '));
+  if(lines.length!==5||original.slice(0,4).some((line,i)=>line!==lines[i]))return false;
+  const end=lines[4],words=end.split(' ').length;
+  const letters=s=>s.toLowerCase().replace(/[^a-z]/g,'');
+  return words>=5&&words<=19&&end.length<=130&&!/[0-9%<>]|\bpercent\b/i.test(end)&&
+    letters(end).length>0&&letters(end)!==letters(original[4]);
+}

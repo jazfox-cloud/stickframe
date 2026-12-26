@@ -746,7 +746,7 @@ async function exportMp4() {
       stats.exportTime=seconds(started);
       stats.firstDownloadRequestTime??=seconds(0);
       stats.exports++;
-      if(kit)document.dispatchEvent(new Event('video_export_ready'));
+      if(kit)document.dispatchEvent(new CustomEvent('video_export_ready',{detail:kit.changedEnding(rawBoard)}));
       made.add(lines(rawBoard));
       stats.projects=made.size;
       if(made.size===2)stats.secondProjectTime??=seconds(0);
@@ -878,6 +878,7 @@ async function initStudio(){
       if(copy===previous||revised.scenes.length===5)$('script').value=lines(revised);
       applied=$('script').value.trim();
       kit?.setLines(lines(revised));
+      if(kit&&kit.changedEnding(revised))document.dispatchEvent(new Event('phone_ending_applied'));
       pending();
       $('editDialog').close();
       $('editError').textContent='';
@@ -905,7 +906,7 @@ async function initStudio(){
       if(kit)$('message').textContent='Use the pencil on a scene to edit its actions and props.';
       if($('voiceSel').value && timeline.scenes.some(s=>!s.audio) && !await synthesizeAll())return;
       playhead=0;drawAt(0);
-      if(kit){playSelection(index);document.dispatchEvent(new Event('animation_preview'))}
+      if(kit){playSelection(index);document.dispatchEvent(new CustomEvent('animation_preview',{detail:kit.changedEnding(board)}))}
     });
   };
   if($('ask')) $('ask').onclick=()=>{

@@ -4,6 +4,7 @@ import {renderFrame} from '../src/renderer.mjs';
 import {getTheme} from '../src/theme.mjs';
 import {wideStage} from './stage.mjs';
 export {wideStage};
+export {changedEnding} from './templates.mjs';
 const $=id=>document.getElementById(id);
 const fields=[...document.querySelectorAll('.row input')];
 export const wide=()=>$('ratio').value==='wide';

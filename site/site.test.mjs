@@ -388,3 +388,60 @@ test('the actual phone link consumes the source once, including a first opt-in o
   const direct=editor();direct.listeners.video_export_ready();
   assert.equal(promoRows(direct).length,0);
 });
+
+const challenge='?template=phone&challenge=x5';
+const xEvents=c=>Array.from(c.events().filter(e=>e[0]==='event'&&e[1].startsWith('x_')),e=>e[1]);
+test('X only accepts a completed phone script with exactly the last line rewritten',async()=>{
+  const {changedEnding}=await import('./templates.mjs');
+  const original=templates.find(t=>t.id==='phone').lines;
+  const phone=fromScript(original.join('\n'));
+  assert.equal(changedEnding(phone),false);
+  const last=phone.scenes[4];
+  for(const text of [original[4].toUpperCase()+'!', 'Short ending', 'One more 5 word test','a '.repeat(20),'length '.repeat(19)]){
+    last.narration=text;assert.equal(changedEnding(phone),false);
+  }
+  last.narration='Your friend hands the phone back and says, "You’re the GPS now."';
+  assert.equal(changedEnding(phone),true);
+  phone.scenes[0].narration='Two friends meet in the park.';
+  assert.equal(changedEnding(phone),false);
+});
+test('X consented visit, first applied ending and each matching export, no submitted text',()=>{
+  const c=consent(undefined,'/',new Map(),challenge);
+  const valid={detail:true};
+  c.listeners.animation_preview(valid);c.listeners.video_export_ready(valid);
+  assert.deepEqual(xEvents(c),[]);
+  c.el('accept').onclick();
+  c.listeners.animation_preview({detail:'do-not-export'});c.listeners.video_export_ready();
+  assert.deepEqual(xEvents(c),['x_challenge_visit']);
+  c.listeners.animation_preview(valid);c.listeners.animation_preview(valid);
+  c.listeners.video_export_ready({detail:false});
+  c.listeners.video_export_ready(valid);c.listeners.video_export_ready(valid);
+  assert.deepEqual(xEvents(c),['x_challenge_visit','x_ending_changed','x_export_ready','x_export_ready']);
+  assert.equal(promoRows(c).length,0);
+  assert.doesNotMatch(JSON.stringify(c.events()),/do-not-export|challenge=x5|template=phone|private/);
+  c.el('decline').onclick();c.el('accept').onclick();c.listeners.video_export_ready(valid);
+  assert.equal(xEvents(c).length,4);
+});
+test('X rejects mixed and duplicated tags, wrong templates and unrelated visits',()=>{
+  for(const search of ['?template=phone','?challenge=x5',challenge+'5',challenge+'&template=key',challenge+'&challenge=x5',challenge.replace('phone','key'),challenge+shortsQuery.replace('?','&')]){
+    const c=consent(undefined,'/',new Map(),search,'allow');
+    c.listeners.video_export_ready({detail:true});
+    assert.equal(xEvents(c).length+promoRows(c).length,0);
+  }
+  assert.deepEqual(xEvents(consent(undefined,shortsPath,new Map(),challenge,'allow')),[]);
+});
+test('X expires in the original document, works without storage and does not inherit a Shorts visit',()=>{
+  let now=Date.now();
+  const tab=new Map(),landing=consent(undefined,shortsPath,tab,shortsQuery,'allow');
+  follow(landing,'/?template=phone');
+  const c=consent(undefined,'/',tab,challenge,'allow',class extends Date{static now(){return now}});
+  c.listeners.video_export_ready({detail:true});
+  assert.deepEqual(xEvents(c),['x_challenge_visit','x_ending_changed','x_export_ready']);
+  assert.equal(promoRows(c).length,0);assert.equal(tab.size,0);
+  now+=1800000;
+  c.listeners.video_export_ready({detail:true});assert.equal(xEvents(c).length,3);
+  const blocked=()=>{throw Error('no storage')};
+  const d=consent(undefined,'/',{get:blocked,delete:blocked,set:blocked},challenge,'allow');
+  d.listeners.storage({key:'sk-analytics-v1',newValue:'deny'});d.listeners.video_export_ready({detail:true});
+  assert.deepEqual(xEvents(d),['x_challenge_visit']);
+});
