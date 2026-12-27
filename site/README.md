@@ -32,3 +32,11 @@ The Pages project uses the repository root, branch `site/stickmankit`, command `
 The key tutorial links to `/?template=key#portrait`. The gallery keeps the wide preset. Narration is optional. Each sample link downloads the compressed file shown by the player. Check the sizes and captions after replacing any video.
 
 Keep consented sample_first_play and sample_download_click separate from editor_first_play (first frame playing per document), animation_preview (the existing Animate flow) and video_export_ready (the browser requested a download). None confirms a saved file. select_content covers template links including expanded scripts. A short-lived same-tab handoff accepts only a public entry category and matching template ID within one minute. Query text is never forwarded. Without consent or session storage do not infer the preceding page. Test the DOM paths, blocked media recovery, consent withdrawal and actual downloads before a public update.
+
+### Reading referral data
+
+After opt-in, the public site sets fixed GA4 campaign fields before the first page view. The browser checks link tags first, then a short list of exact HTTPS origins. No raw referrer, query, script or filename enters the analytics queue. Existing refusals persist. A previous grant without source measurement requires a fresh opt-in.
+
+Use GA4 session source / medium with session campaign. Compare recognized_referrer (an allowlisted site, including search providers), chatgpt_link (a tagged link), stickmankit_shorts and stickmankit_line5 separately. A shared link cannot prove who recommended it. Search provider referrals do not prove organic clicks. Use Search Console for Google Web clicks. Missing or ambiguous signals stay unassigned by the app. GA4 may apply its own session attribution. Do not infer sources from Direct or entry_page.
+
+Retain the existing X and Shorts event reports for same-visit actions. Test source classification with local fixtures first. On an approved release, verify the first request and processed session report separately, logging the test time, route and counts.

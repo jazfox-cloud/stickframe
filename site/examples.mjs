@@ -11,7 +11,7 @@ export function sampleTools(id,width,height){
  return `<div class="sample-tools">
   <div>${width} × ${height} · ${info} · English captions</div>
   <a download="stickmankit-${id}.mp4" href="/${id}.mp4">Download sample MP4 · ${mb} MB</a>
-  <div class="sample-error" role="status" hidden>Video unavailable. <button type="button">Try again</button> or open the script to edit it.</div>
+  <div class="sample-error" role="status" hidden></div>
  </div>`;
 }
 
@@ -21,7 +21,7 @@ export const examples=[
   title:'Stick Figure Explainer Video Maker for Lessons | StickmanKit',
   description:'Watch a seed grow in five scenes. Edit the English script, check each stage and export a captioned 16:9 MP4 for free without an account.',
   heading:'Make a stick figure explainer video', subject:'From seed to flower',
-  intro:'Teach a process one change at a time. StickmanKit turns five English sentences into five editable scenes. Start with this seed, then export your own classroom video for free.',
+  intro:'Turn five English lines into a 16:9 lesson with captions. Watch the seed sprout, then edit line three to show a different step. Export a free MP4 without signing up or adding a watermark.',
   action:'Edit this 16:9 lesson', width:1280, height:720,
   alt:'A stick figure points to a seed as it grows roots, a shoot, leaves and a flower.',
   how:'How to show a process in five scenes',
@@ -37,20 +37,20 @@ export const examples=[
  {
   id:'phone', path:'/stick-figure-animation-for-youtube-shorts/', label:'Stick figure animation for YouTube Shorts',
   title:'Stick Figure Animation for YouTube Shorts | StickmanKit',
-  description:'Start with a 9:16 stick figure story. Edit five lines, follow a phone as it changes hands, check captions and download a vertical MP4 with no watermark.',
+  description:'Make a 9:16 stick figure Short without drawing. Edit a scene, add English narration and captions, then download a free MP4 with no sign-up or watermark.',
   heading:'Make a stick figure animation for YouTube Shorts', subject:'So much for directions',
-  intro:'Open this story in portrait mode, edit the five English lines and download a vertical MP4. StickmanKit keeps the captions and characters in the preview so you can check the framing before you export.',
+  intro:'Make a 9:16 Short from five English lines. Watch the phone go dark in scene four, then write a new ending. This sample has captions and no narration. Add an English voice if you like and export a free MP4.',
   action:'Edit this 9:16 Short', width:720, height:1280,
   alt:'Two friends pass a phone back and forth. The screen goes dark while the friend in green holds it.',
   how:'How to keep a two-person story clear',
   steps:[
    ['Give the object an owner','Watch the second shot. The person in blue hands over the phone. In the fourth line, “Your friend watches” tells the editor who still has it when the screen goes dark.'],
-   ['Test the punchline','Try “Your friend checks the phone for the address.” in scene three. Select Animate video. Use the thumbnails to check that the screen goes dark before the phone changes hands again.'],
+   ['Write a new ending','Try “Your friend hands the phone back and asks for a paper map.” in scene five. Select Animate video, then play the last two scenes to check the handoff.'],
    ['Check the vertical frame','Keep 9:16 selected. Use the pencil to adjust a shot, then play the last two scenes with captions on. Download the MP4 and upload it to YouTube yourself. StickmanKit does not post to your channel.']
   ],
   faq:['Can I make a vertical video without an account or watermark?','Yes. Open this story in 9:16 and edit one line. Choose Animate video, then export a free 720 × 1280 MP4. Upload it to YouTube from your own account.'],
   question:'Can I add narration or change the aspect ratio?',
-  answer:'Choose an English voice and press Play. The first voice download is about 90 MB. Voice timing can change the length of the video. You can also switch to 16:9 above the preview for a wider scene. Check the framing again before saving.'
+  answer:'Choose an English voice and press Play to generate narration on your device. The first voice download is about 90 MB. Voice timing can change the length of the video. You can also switch to 16:9 above the preview for a wider scene. Check the framing again before saving.'
  }
 ];
 export function pathsToExamples(){

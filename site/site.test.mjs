@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
@@ -107,16 +108,17 @@ test('Pages build includes the real mobile icons and rejects regressions in isol
 });
 
 import {runInNewContext} from 'node:vm';
-function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=new Map(),search='?script=do-not-export',prior,clock=Date){
+function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=new Map(),search='?script=do-not-export',prior,clock=Date,refer=()=>''){
   const elements={},listeners={},tags=[],values={},window={},expired=[];
   window.self=window.top=window;
   window.addEventListener=(k,f)=>listeners[k]=f;
   const el=k=>elements[k]??={hidden:true,focus(){}};
-  if(prior)values['sk-analytics-v1']=prior;
-  const document={body:{dataset:{templates:templates.map(t=>t.id).join(' ')}},set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
+  // 'allow' in the fixture means a current grant. Use 'legacy' for the pre-source format.
+  if(prior)values['sk-analytics-v1']=prior==='allow'?'allow-v2':prior==='legacy'?'allow':prior;
+  const document={get referrer(){return refer()},body:{dataset:{templates:templates.map(t=>t.id).join(' ')}},set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
     getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
   const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
-  runInNewContext(read('analytics.mjs'),{window,document,localStorage,URLSearchParams,Date:clock,sessionStorage:{getItem:k=>sessionStorage.get(k),setItem:(k,v)=>sessionStorage.set(k,v),removeItem:k=>sessionStorage.delete(k)},location:{origin,pathname,search,hash:'#private'}});
+  runInNewContext(read('analytics.mjs'),{window,document,localStorage,URL,URLSearchParams,Date:clock,sessionStorage:{getItem:k=>sessionStorage.get(k),setItem:(k,v)=>sessionStorage.set(k,v),removeItem:k=>sessionStorage.delete(k)},location:{origin,pathname,search,hash:'#private'}});
   return {el,tags,listeners,values,expired,events:()=>window.dataLayer?.map(a=>Array.from(a))||[]};
 }
 test('analytics never starts on previews, unknown paths or before opt-in',()=>{
@@ -272,6 +274,7 @@ test('sample download matches its video and tutorial preset is scoped to the gui
    assert.ok(html.includes('download="stickmankit-'+id+'.mp4" href="/'+id+'.mp4"'));
    assert.ok(html.includes('src="/'+id+'.mp4"'));
    assert.ok(html.includes('class="sample-error" role="status"'));
+   assert.doesNotMatch(html,/Video unavailable|Try again/i);
    assert.equal(html.includes('/?template=key#portrait'),id==='key');
  }
  assert.ok(!read('templates/index.html').includes('#portrait'));
@@ -444,4 +447,152 @@ test('X expires in the original document, works without storage and does not inh
   const d=consent(undefined,'/',{get:blocked,delete:blocked,set:blocked},challenge,'allow');
   d.listeners.storage({key:'sk-analytics-v1',newValue:'deny'});d.listeners.video_export_ready({detail:true});
   assert.deepEqual(xEvents(d),['x_challenge_visit']);
+});
+
+test('a failed scene offers one retry at the same cue and clears its message on recovery',async()=>{
+  const listeners={},shot={dataset:{start:'6.2'}},failure={hidden:true,
+    replaceChildren(...children){this.children=children}};
+  const player={addEventListener:(name,fn)=>listeners[name]=fn,
+    load(){this.error=null;this.currentTime=0},
+    async play(){if(this.error)throw new Error('missing video');listeners.playing()}};
+  const document={createElement:()=>({}),querySelectorAll:q=>q.startsWith('.script-sheet')?[shot]:[],
+    querySelector:q=>({'.lesson video,.demo video':player,'.sample-error':failure,'.demo video':player})[q]};
+  runInNewContext(read('pages.mjs'),{document,matchMedia:()=>({matches:false})});
+  assert.equal(failure.hidden,true);
+  player.play=async()=>{player.error={};listeners.error();throw new Error('broken')};
+  await shot.onclick();
+  assert.equal(failure.hidden,false);
+  assert.match(failure.children.join(' '),/Video unavailable/);
+  const buttons=failure.children.filter(c=>c.type==='button');
+  assert.equal(buttons.length,1);
+  player.play=async()=>listeners.playing();
+  await buttons[0].onclick();
+  assert.equal(player.currentTime,6.2);
+  assert.equal(failure.hidden,true);
+  assert.equal(failure.children.length,0);
+});
+
+const sourceSettings=c=>c.events().find(row=>row[0]==='set')?.[1];
+test('only a new opt-in permits reading a referral and attribution precedes the first view',()=>{
+  let reads=0;
+  const c=consent(undefined,'/',new Map(),'?script=hidden','legacy',Date,()=>{reads++;return 'https://chatgpt.com/c/secret?q=hidden'});
+  assert.equal(c.tags.length,0);
+  assert.equal(c.el('measureChoice').hidden,false);
+  c.listeners.pageshow({persisted:true});assert.equal(c.el('measureChoice').hidden,false);
+  c.el('decline').onclick();assert.equal(reads,0);
+  c.el('accept').onclick();assert.equal(reads,1);
+  const commands=c.events(),settings=sourceSettings(c);
+  assert.equal(settings.campaign_source,'chatgpt.com');
+  assert.equal(settings.campaign_medium,'referral');
+  assert.equal(settings.campaign_name,'recognized_referrer');
+  assert.equal(settings.page_referrer,'');
+  assert.ok(commands.findIndex(r=>r[0]==='set')<commands.findIndex(r=>r[1]==='page_view'));
+  assert.doesNotMatch(JSON.stringify(commands),/secret|hidden|script=|https:\/\/chatgpt/);
+  c.el('decline').onclick();c.el('accept').onclick();
+  assert.equal(c.events().filter(r=>r[0]==='set').at(-1)[1].campaign_source,null);
+  assert.equal(reads,1);
+  assert.equal(c.events().filter(r=>r[1]==='page_view').length,1);
+});
+test('referral labels are fixed, never arbitrary hosts, search terms, organic guesses or ad clicks',()=>{
+  for(const [ref,source] of [
+    ['https://www.google.com/search?q=secret','google.com'],['https://bing.com/','bing.com'],
+    ['https://develif.com/s/secret','develif.com'],['https://launchfree.io/','launchfree.io'],
+    ['https://t.co/secret','x.com'],['https://www.youtube.com/watch?v=secret','youtube.com'],
+    ['https://chat.openai.com/','chatgpt.com'],['https://chatgpt.com.evil.test/'],['https://chatgpt.com@evil.test/'],
+    ['https://evil.test@chatgpt.com/'],['http://chatgpt.com/'],['https://chatgpt.com:8080/'],
+    ['https://stickmankit.com/?template=phone'],['https://unlisted.example/'],['not a URL'],['']
+  ]){
+    const c=consent(undefined,'/',new Map(),'?script=secret','allow',Date,()=>ref);
+    assert.equal(sourceSettings(c).campaign_source,source,ref);
+    assert.equal(sourceSettings(c).campaign_medium,source?'referral':undefined);
+    assert.doesNotMatch(JSON.stringify(c.events()),/secret|unlisted|evil|template=phone/);
+    assert.equal(promoRows(c).length+xEvents(c).length,0);
+  }
+  for(const search of ['?utm_source=unknown','?utm_source=chatgpt.com&utm_medium=cpc','?utm_source=chatgpt.com&utm_source=chatgpt.com','?utm_source=chatgpt.com&UTM_SOURCE=bad','?challenge=wrong','?gclid=private','?msclkid=private','?utm_source=chatgpt.com&gbraid=ad']){
+    const c=consent(undefined,'/',new Map(),search,'allow',Date,()=> 'https://www.google.com/');
+    assert.equal(sourceSettings(c).campaign_source,undefined,search);
+  }
+});
+test('tagged links take precedence without moving X or Shorts conversions between channels',()=>{
+  for(const [search,source,name] of [[challenge,'x','stickmankit_line5'],[shortsQuery,'youtube','stickmankit_shorts'],['?utm_source=chatgpt.com&template=phone','chatgpt.com','chatgpt_link']]){
+    const c=consent(undefined,'/',new Map(),search,'allow',Date,()=> 'https://www.google.com/');
+    assert.equal(sourceSettings(c).campaign_source,source);
+    assert.equal(sourceSettings(c).campaign_name,name);
+    assert.equal(sourceSettings(c).campaign_medium,source==='chatgpt.com'?'referral':'organic_social');
+    assert.equal(xEvents(c).length,source==='x'?1:0);
+    assert.equal(promoRows(c).length,source==='youtube'?1:0);
+  }
+  const tab=new Map(),landing=consent(undefined,shortsPath,tab,shortsQuery,'allow');
+  follow(landing,'/?template=phone');
+  const fresh=consent(undefined,'/',tab,'?template=phone','allow',Date,()=> 'https://chatgpt.com/');
+  fresh.listeners.video_export_ready();
+  assert.equal(promoRows(fresh).length,0);
+  assert.equal(fresh.events().find(r=>r[1]==='page_view')[2].entry_page,undefined);
+  assert.equal(tab.size,0);
+});
+
+test('prior refusals, malformed referrals and ambiguous tags fail closed while the editor stays usable',()=>{
+  const tab=new Map();
+  const denied=consent(undefined,'/',tab,'','deny',Date,()=>assert.fail('read before consent'));
+  assert.equal(denied.el('measureChoice').hidden,true);
+  denied.listeners.video_export_ready();
+  assert.equal(denied.tags.length,0);
+  const broken=consent(undefined,'/',tab,'','allow',Date,()=>{throw Error('blocked')});
+  assert.equal(sourceSettings(broken).campaign_source,undefined);
+  assert.equal(broken.tags.length,1);
+  for(const search of [challenge+'&CHALLENGE=bad',challenge+'&TEMPLATE=key',shortsQuery+'&utm_medium=cpc',shortsQuery+'&UTM_SOURCE=chatgpt.com']){
+    const c=consent(undefined,'/',tab,search,'allow');
+    assert.equal(sourceSettings(c).campaign_source,undefined);
+    assert.equal(promoRows(c).length+xEvents(c).length,0);
+  }
+  const privacy=read('privacy/index.html');
+  assert.match(privacy,/fixed source label/);
+  assert.match(privacy,/exclude query strings, referring URLs, scripts/);
+  if(process.env.KIT_PUBLIC==='1')assert.match(read('index.html'),/traffic sources/);
+});
+
+test('the maker and gallery explain free MP4 export before the first action',()=>{
+  const plain=s=>s.replace(/<[^>]+>/g,'').replace(/\s+/g,' ');
+  const home=read('index.html'),gallery=read('templates/index.html');
+  const hero=plain(home.match(/<section class="heading">(.+?)<\/section>/s)[1]);
+  assert.match(hero,/Free Stickman Animation Maker/);
+  assert.match(hero,/five English lines/i);
+  assert.match(hero,/MP4.*no sign-up.*watermark/i);
+  const top=plain(gallery.match(/<section class="heading">(.+?)<\/section>/s)[1]);
+  assert.match(top,/Stick Figure Templates/);
+  assert.ok(top.includes(templates.length+' five-scene scripts'));
+  assert.match(top,/free MP4/i);
+  const items=[...gallery.matchAll(/class="card" href="\/\?template=([a-z-]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(items.slice(0,2),['growth','phone']);
+  assert.deepEqual(items.slice().sort(),templates.map(t=>t.id).sort());
+  assert.equal(templates[0].id,'first-run');
+});
+
+test('both examples describe the edit and accurate audio options beside the actual script',()=>{
+  for(const [id,path] of [['growth','stick-figure-explainer-video'],['phone','stick-figure-animation-for-youtube-shorts']]){
+    const html=read(path+'/index.html');
+    const lead=html.match(/<div class="demo-title">(.+?)<\/div>/s)[1];
+    assert.match(lead,/five English lines/i);
+    assert.match(lead,/free MP4/i);
+    assert.match(lead,/captions/i);
+    assert.match(lead,id==='growth'?/line three/i:/scene four/i);
+    assert.match(lead,id==='growth'?/16:9/:/9:16/);
+    if(id==='phone'){
+      assert.match(lead,/no narration/i);
+      assert.match(lead,/English voice/i);
+      assert.match(html,/90 MB/);
+    }
+    assert.match(html,/H\.264 and AAC/);
+    assert.doesNotMatch(html,/Video unavailable/i);
+  }
+});
+
+test('visitors receive matching style, player and consent assets when page markup changes',()=>{
+  for(const path of ['index.html','templates/index.html','how-to-make-stick-figure-animation/index.html','stick-figure-explainer-video/index.html','stick-figure-animation-for-youtube-shorts/index.html']){
+    const html=read(path);
+    for(const file of ['kit.css',...(path==='index.html'?[]:['pages.mjs']),...(process.env.KIT_PUBLIC==='1'?['analytics.mjs']:[])]){
+      const hash=createHash('sha256').update(read(file)).digest('hex').slice(0,12);
+      assert.ok(html.includes('/'+file+'?v='+hash),path+' '+file);
+    }
+  }
 });

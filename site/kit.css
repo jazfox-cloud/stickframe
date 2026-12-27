@@ -27,6 +27,7 @@ nav a[aria-current]:after,nav a:hover:after{content:'';position:absolute;bottom:
 .black:disabled{opacity:.62}
 .heading{text-align:center;padding:44px 0 34px;position:relative}
 h1{font-size:clamp(38px,4.5vw,60px);font-weight:880;letter-spacing:-.04em}
+.heading h1{font-size:clamp(36px,4vw,54px)}
 .heading p{font-size:18px;line-height:1.5;color:#51545a;margin:15px auto 0;letter-spacing:-.012em}
 .marker{position:relative;white-space:nowrap}
 .marker svg{position:absolute;left:-2%;bottom:-2%;width:104%;height:22%;z-index:-1}

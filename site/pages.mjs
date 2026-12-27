@@ -24,18 +24,31 @@ if(copy)copy.onclick=async()=>{
 const player=document.querySelector('.lesson video,.demo video');
 const failure=document.querySelector('.sample-error');
 let cue=0;
+function showFailure(){
+ if(!failure.hidden)return;
+ const retry=document.createElement('button');
+ retry.type='button';
+ retry.textContent='Try again';
+ retry.onclick=()=>playSample(cue);
+ failure.replaceChildren('Video unavailable. ',retry,' or open the script to edit it.');
+ failure.hidden=false;
+}
 async function playSample(at){
  cue=at;
  try{
    if(player.error)player.load();
    if(at!=null)player.currentTime=at;
    await player.play();
- }catch(e){if(e.name!=='AbortError')failure.hidden=false}
+ }catch(e){if(e.name!=='AbortError')showFailure()}
 }
 if(player&&failure){
- failure.querySelector('button').onclick=()=>playSample(cue);
- player.addEventListener('error',()=>failure.hidden=false);
- player.addEventListener('playing',()=>{failure.hidden=true;cue=undefined});
+ player.addEventListener('error',showFailure);
+ player.addEventListener('playing',()=>{
+   failure.hidden=true;
+   failure.replaceChildren();
+   cue=undefined;
+ });
+ if(player.error)showFailure();
 }
 const movie=document.querySelector('.lesson video');
 if(movie){
