@@ -18,9 +18,13 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   const ids=new Set((document.body.dataset.templates||'').split(' '));
   const sources=new Map([['/','maker'],['/templates/','gallery'],['/how-to-make-stick-figure-animation/','guide'],
     ['/stick-figure-explainer-video/','lesson'],['/stick-figure-animation-for-youtube-shorts/','short']]);
-  const handoff='sk-next-template',shortsHandoff='sk-next-shorts';
+  const handoff='sk-next-template',videoHandoff='sk-next-shorts';
+  const platforms=new Map([
+    ['youtube',{name:'stickmankit_shorts',visit:'yt_shorts_visit',ready:'yt_shorts_export_ready'}],
+    ['tiktok',{name:'stickmankit_tiktok',visit:'tiktok_visit',ready:'tiktok_export_ready'}]
+  ]);
   const navigationLimit=60_000,campaignWindow=30*60_000;
-  let entry={},shortsAt=0,challengeAt=0,endingCounted=false;
+  let entry={},video=null,challengeAt=0,endingCounted=false;
   function template(href){
     const id=/^\/\?template=([a-z-]+)(?:#portrait)?$/.exec(href)?.[1];
     return ids.has(id)?id:null;
@@ -40,6 +44,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     ['bing.com','bing.com'],['www.bing.com','bing.com'],['duckduckgo.com','duckduckgo.com'],
     ['chatgpt.com','chatgpt.com'],['chat.openai.com','chatgpt.com'],
     ['youtube.com','youtube.com'],['www.youtube.com','youtube.com'],['m.youtube.com','youtube.com'],
+    ['tiktok.com','tiktok.com'],['www.tiktok.com','tiktok.com'],['m.tiktok.com','tiktok.com'],
     ['x.com','x.com'],['t.co','x.com'],['develif.com','develif.com'],['launchfree.io','launchfree.io']
   ]);
   function campaign(source,medium,name){
@@ -48,7 +53,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   function landingCampaign(){
     const query=new URLSearchParams(location.search);
     const keys=[...query.keys()];
-    if(keys.some(k=>/^(gclid|dclid|gbraid|wbraid|msclkid)$/i.test(k)))return;
+    if(keys.some(k=>/^(gclid|dclid|gbraid|wbraid|msclkid|ttclid)$/i.test(k)))return;
     if(keys.some(k=>/^(challenge|template)$/i.test(k)&&k!==k.toLowerCase()))return;
     const utm=keys.filter(k=>/^utm_/i.test(k));
     if(query.has('challenge')){
@@ -63,10 +68,11 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
       const one=k=>query.getAll('utm_'+k).length===1?query.get('utm_'+k):null;
       const content=one('content');
       const numbered=/^\d{2}_([a-z-]+)$/.exec(content);
-      if(utm.length===4&&one('source')==='youtube'&&one('medium')==='organic_social'&&
-        one('campaign')==='stickmankit_shorts'&&(content==='channel_profile'||(numbered&&ids.has(numbered[1])))){
-        shortsAt=Date.now();
-        return campaign('youtube','organic_social','stickmankit_shorts');
+      const source=one('source'),platform=platforms.get(source);
+      if(utm.length===4&&platform&&one('medium')==='organic_social'&&
+        one('campaign')===platform.name&&(content==='channel_profile'||(numbered&&ids.has(numbered[1])))){
+        video={source,start:Date.now()};
+        return campaign(source,'organic_social',platform.name);
       }
       if(utm.length===1&&one('source')==='chatgpt.com')
         return campaign('chatgpt.com','referral','chatgpt_link');
@@ -89,10 +95,15 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   }
   function consume(){
     try{
-      const pending=sessionStorage.getItem(shortsHandoff);
+      const pending=sessionStorage.getItem(videoHandoff);
       if(pending){
-        const [start,to,click]=JSON.parse(pending);
-        if(to===path+location.search&&recent(click,navigationLimit)&&recent(start,campaignWindow))shortsAt=start;
+        const record=JSON.parse(pending);
+        // Previous pages only handed off YouTube. New records put the platform
+        // first so an old editor cannot treat a TikTok visit as a Shorts visit.
+        if(Array.isArray(record)&&record.length===3)record.unshift('youtube');
+        const [source,start,to,click]=record;
+        if(record.length===4&&platforms.has(source)&&to===path+location.search&&
+          recent(click,navigationLimit)&&recent(start,campaignWindow))video={source,start};
       }
     }catch{}
     try{
@@ -115,20 +126,20 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     // The tag can start a page view before processing its per-stream config.
     const settings={...page,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,cookie_domain:'none'};
     const attribution=landingCampaign();
-    forget(handoff);forget(shortsHandoff);
+    forget(handoff);forget(videoHandoff);
     gtag('set',{...settings,...attribution});
     gtag('js',new Date());
     gtag('config',id,settings);
     track('page_view');
     if(challengeAt)track('x_challenge_visit');
-    if(attribution?.campaign_name==='stickmankit_shorts')track('yt_shorts_visit');
+    if(video&&attribution)track(platforms.get(video.source).visit);
     const tag=document.createElement('script');
     tag.async=true;tag.referrerPolicy='no-referrer';
     tag.src='https://www.googletagmanager.com/gtag/js?id='+id;
     document.head.appendChild(tag);
   }
   function disable(){
-    forget(handoff);forget(shortsHandoff);entry={};shortsAt=0;challengeAt=0;
+    forget(handoff);forget(videoHandoff);entry={};video=null;challengeAt=0;
     window['ga-disable-'+id]=true;
     if(enabled){
       gtag('consent','update',{...ads,analytics_storage:'denied'});
@@ -158,7 +169,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   try{saved=localStorage.getItem(key)}catch{}
   if([grant,'deny'].includes(saved))choose(saved,false);
   else{
-    forget(handoff);forget(shortsHandoff);
+    forget(handoff);forget(videoHandoff);
     prompt.hidden=false;
   }
   window.addEventListener('storage',e=>{if(e.key===key||!e.key)choose(e.newValue,false)});
@@ -173,9 +184,9 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     const href=a.getAttribute('href');
     const selected=template(href);
     const sameTab=!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!a.target;
-    if(sameTab&&recent(shortsAt,campaignWindow)&&(selected||paths.includes(href))){
+    if(sameTab&&video&&recent(video.start,campaignWindow)&&(selected||paths.includes(href))){
       const to=selected?'/?template='+selected:href;
-      try{sessionStorage.setItem(shortsHandoff,JSON.stringify([shortsAt,to,Date.now()]))}catch{}
+      try{sessionStorage.setItem(videoHandoff,JSON.stringify([video.source,video.start,to,Date.now()]))}catch{}
     }
     if(selected&&sources.has(path)){
       if(sameTab){
@@ -199,7 +210,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
         countEnding();
         if(event==='video_export_ready')track('x_export_ready');
       }
-      if(event==='video_export_ready'&&recent(shortsAt,campaignWindow))track('yt_shorts_export_ready');
+      if(event==='video_export_ready'&&video&&recent(video.start,campaignWindow))track(platforms.get(video.source).ready);
     });
   }
 }

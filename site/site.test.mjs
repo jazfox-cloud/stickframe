@@ -394,6 +394,94 @@ test('the actual phone link consumes the source once, including a first opt-in o
 
 const challenge='?template=phone&challenge=x5';
 const xEvents=c=>Array.from(c.events().filter(e=>e[0]==='event'&&e[1].startsWith('x_')),e=>e[1]);
+const tiktokQuery='?utm_source=tiktok&utm_medium=organic_social&utm_campaign=stickmankit_tiktok&utm_content=channel_profile';
+const socialEvents=c=>Array.from(c.events().filter(e=>e[0]==='event'&&/^(?:yt_shorts_|tiktok_|x_)/.test(e[1])),e=>e[1]);
+test('TikTok opt-in counts a tagged visit once and only completed exports across internal links',()=>{
+  const tab=new Map(),landing=consent(undefined,'/templates/',tab,tiktokQuery+'&script=secret');
+  follow(landing,'/?template=phone');
+  assert.equal(tab.size+landing.tags.length,0);
+  landing.el('accept').onclick();landing.el('accept').onclick();
+  const settings=sourceSettings(landing);
+  assert.deepEqual([settings.campaign_source,settings.campaign_medium,settings.campaign_name],
+    ['tiktok','organic_social','stickmankit_tiktok']);
+  follow(landing,shortsPath);
+  const lesson=consent(undefined,shortsPath,tab,'','allow');
+  follow(lesson,'/phone.mp4');follow(lesson,'/?template=phone');
+  const saved=JSON.stringify([...tab]);
+  const editor=consent(undefined,'/',tab,'?template=phone','allow');
+  editor.listeners.animation_preview();editor.listeners.editor_first_play();
+  assert.deepEqual(socialEvents(landing),['tiktok_visit']);
+  assert.deepEqual([...socialEvents(lesson),...socialEvents(editor)],[]);
+  for(let n=0;n<2;n++)editor.listeners.video_export_ready({detail:'secret.mp4'});
+  assert.deepEqual(socialEvents(editor),['tiktok_export_ready','tiktok_export_ready']);
+  assert.equal(editor.events().filter(e=>e[1]==='video_export_ready').length,2);
+  assert.equal(tab.size,0);
+  assert.doesNotMatch(JSON.stringify([saved,landing.events(),lesson.events(),editor.events()]),/utm_|channel_profile|secret|\.mp4|#private/);
+  assert.match(read('privacy/index.html'),/TikTok/);
+});
+test('campaign and source must match, and a fresh campaign supersedes the pending platform',()=>{
+  for(const query of [tiktokQuery.replace('tiktok','youtube'),shortsQuery.replace('youtube','tiktok'),
+    tiktokQuery+'&utm_source=youtube',tiktokQuery+'&UTM_CAMPAIGN=other',tiktokQuery+'&ttclid=ad',
+    tiktokQuery.replace('channel_profile','99_unknown'),tiktokQuery.replace('organic_social','paid'),
+    tiktokQuery+'&challenge=x5',tiktokQuery.replace('tiktok','tiktok.com')]){
+    const c=consent(undefined,'/',new Map(),query,'allow');
+    c.listeners.video_export_ready({detail:true});
+    assert.deepEqual(socialEvents(c),[],query);
+  }
+  for(const [before,after,expected] of [[shortsQuery,tiktokQuery,'tiktok'],[tiktokQuery,shortsQuery,'yt_shorts']]){
+    const tab=new Map(),initial=consent(undefined,'/',tab,before,'allow');
+    follow(initial,'/?template=phone');
+    const next=consent(undefined,'/',tab,after+'&template=phone','allow');
+    next.listeners.video_export_ready({detail:true});
+    assert.deepEqual(socialEvents(next),[expected+'_visit',expected+'_export_ready']);
+    assert.equal(tab.size,0);
+  }
+  const tab=new Map();
+  follow(consent(undefined,'/templates/',tab,tiktokQuery,'allow'),'/?template=phone');
+  const x=consent(undefined,'/',tab,challenge,'allow');
+  x.listeners.video_export_ready({detail:true});
+  assert.deepEqual(socialEvents(x),['x_challenge_visit','x_ending_changed','x_export_ready']);
+});
+test('TikTok never inherits an expired, modified, tampered or withdrawn handoff',()=>{
+  for(const reason of ['valid','expired','late click','modified','withdrawn','tampered','wrong target','external']){
+    let now=Date.now();
+    class Clock extends Date{static now(){return now}}
+    const tab=new Map(),landing=consent(undefined,'/templates/',tab,tiktokQuery,'allow',Clock);
+    follow(landing,'/?template=key#portrait',{ctrlKey:reason==='modified'});
+    if(reason==='withdrawn')landing.el('decline').onclick();
+    if(reason==='tampered')for(const [key,value] of tab)tab.set(key,value.replace('tiktok','secret'));
+    if(reason==='late click')now+=60000;
+    const c=consent(undefined,'/',tab,reason==='wrong target'?'?template=phone':'?template=key','allow',Clock,
+      ()=>reason==='external'?'https://www.tiktok.com/@secret':'');
+    now+=reason==='expired'?1800000:1799999;
+    c.listeners.video_export_ready();
+    assert.deepEqual(socialEvents(c),reason==='valid'?['tiktok_export_ready']:[],reason);
+    assert.doesNotMatch(JSON.stringify(c.events()),/secret/);
+  }
+});
+test('TikTok direct editor links work without storage but never after withdrawal or on plain visits',()=>{
+  const blocked=()=>{throw Error('storage blocked')};
+  const c=consent(undefined,'/',{get:blocked,set:blocked,delete:blocked},tiktokQuery.replace('channel_profile','01_key')+'&template=key','deny');
+  c.listeners.video_export_ready();assert.equal(c.tags.length,0);
+  c.el('accept').onclick();c.listeners.video_export_ready();
+  c.el('decline').onclick();c.el('accept').onclick();c.listeners.video_export_ready();
+  assert.deepEqual(socialEvents(c),['tiktok_visit','tiktok_export_ready']);
+  const direct=consent(undefined,'/',new Map(),'','allow',Date,()=> 'https://www.tiktok.com/@secret');
+  direct.listeners.video_export_ready();
+  assert.deepEqual(socialEvents(direct),[]);
+  assert.equal(sourceSettings(direct).campaign_source,'tiktok.com');
+  assert.equal(sourceSettings(direct).campaign_name,'recognized_referrer');
+  assert.doesNotMatch(JSON.stringify(direct.events()),/secret/);
+});
+test('a pre-update YouTube handoff is consumed once, never counted as TikTok',()=>{
+  const old=[Date.now(),'/?template=phone',Date.now()];
+  const tab=new Map([['sk-next-shorts',JSON.stringify(old)]]);
+  for(const expected of [['yt_shorts_export_ready'],[]]){
+    const editor=consent(undefined,'/',tab,'?template=phone','allow');
+    editor.listeners.video_export_ready();
+    assert.deepEqual(socialEvents(editor),expected);
+  }
+});
 test('X only accepts a completed phone script with exactly the last line rewritten',async()=>{
   const {changedEnding}=await import('./templates.mjs');
   const original=templates.find(t=>t.id==='phone').lines;
