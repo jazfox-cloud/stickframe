@@ -554,13 +554,21 @@ async function synthesizeAll() {
   if (!sb) return;
   const btn = $('ttsBtn');
   const status = $('ttsStatus');
+  const voice = $('voiceSel').value;
+  const bundled=kit&&voice==='af_heart'&&kit.voiceTemplate(sb.scenes.map(s=>s.narration).join('\n'));
   btn.disabled = true;
   try {
+    if(bundled){
+      status.textContent='Loading template narration…';
+      await kit.starterVoice(bundled,ttsCache);
+      rebuildTimeline();
+      status.textContent='';
+      return true;
+    }
     const started=performance.now();
     if(studio)$('skipVoice').hidden=false;
     let created=0;
     const tts = await loadKokoro((m) => { status.textContent = m; });
-    const voice = $('voiceSel').value;
     for (let i = 0; i < sb.scenes.length; i++) {
       const text = sb.scenes[i].narration;
       const key = `${voice}\n${text}`;
@@ -595,6 +603,10 @@ async function synthesizeAll() {
     console.error(e);
     if(studio&&e.message==='Voice stopped'){
       $('voiceSel').value='';rebuildTimeline();status.textContent='Voice stopped. Export with sound effects or choose a voice to retry.';return false;
+    }
+    if(bundled){
+      status.textContent='Template narration could not load. Press Play to retry or select No voice for sound effects only.';
+      return false;
     }
     if(studio){status.dataset.failure=String(e.message||e).slice(0,200);status.textContent='Voice download or synthesis failed. Retry narration or select No voice to export with sound effects.';return false;}
     status.textContent = `✗ TTS failed: ${e.message ?? e}\n` +
@@ -959,14 +971,8 @@ async function initStudio(){
     });
     await run(async()=>{
       await showBoard(fromScript(initial),'Script');
-      try{
-        await kit.starterVoice(initial,ttsCache);
-        if($('voiceSel').value)rebuildTimeline();
-      }
-      catch{
-        $('voiceSel').value='';
-        $('ttsStatus').textContent='Sample audio unavailable. Select a voice and press Play to generate narration.';
-      }
+      $('voiceSel').value='af_heart';
+      await synthesizeAll();
     });
   }else $('fillScript').click();
 }

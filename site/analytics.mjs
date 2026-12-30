@@ -194,7 +194,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
       }
       track('select_content',{content_type:'template',item_id:selected,entry_page:sources.get(path),transport_type:'beacon'});
     }
-    const sample=/^\/(phone|growth|key)\.mp4$/.exec(href);
+    const sample=/^\/(phone|growth|key)\.mp4(?:\?v=[a-f0-9]{12})?$/.exec(href);
     if(sample&&a.hasAttribute('download'))track('sample_download_click',{item_id:sample[1]});
   });
   document.querySelector('video')?.addEventListener?.('playing',()=>track('sample_first_play'),{once:true});

@@ -30,6 +30,31 @@ const brand='<a class="brand" href="/"><img src="/logo.svg" width="46" height="4
 const mail=live?'<a href="mailto:contact@stickmankit.com">contact@stickmankit.com</a>':'';
 // Retire cached player and consent code when their HTML contract changes.
 const asset=file=>'/'+file+'?v='+createHash('sha256').update(readFileSync(root+file)).digest('hex').slice(0,12);
+// Serve just one 24 kHz mono PCM request for the selected template.
+// Keep the old starter URLs working for existing tabs.
+mkdirSync(root+'voices',{recursive:true});
+const checksums=JSON.parse(readFileSync('site/voices/index.json','utf8'));
+const tracks={};
+for(const {id,lines} of templates){
+ const file='voices/'+id+'.wav';
+ let wav,lengths;
+ if(id==='first-run'){
+   const clips=lines.map((_,i)=>readFileSync(root+'first-run/'+(i+1)+'.wav'));
+   lengths=clips.map(c=>(c.length-44)/2);
+   wav=Buffer.concat([clips[0],...clips.slice(1).map(c=>c.subarray(44))]);
+   wav.writeUInt32LE(wav.length-8,4);
+   wav.writeUInt32LE(wav.length-44,40);
+ }else{
+   wav=readFileSync('site/'+file);
+   const signature=createHash('sha256').update(lines.join('\n')).update(wav).digest('hex');
+   if(signature!==checksums[id])throw Error('Check the narration against the script for '+id);
+   // Each line occupies its original 0.4 s/word. The editor adds its own gaps.
+   lengths=lines.map(line=>line.split(/\s+/).length*9600);
+ }
+ if(wav.length!==44+lengths.reduce((sum,n)=>sum+2*n,0))throw Error('Invalid audio length for '+id);
+ write(file,wav);
+ tracks[id]={url:asset(file),lengths};
+}
 const urls=[];
 function page(url,title,desc,body){
  const example=examples.find(e=>e.path===url);
@@ -57,7 +82,7 @@ ${live&&home?'<meta name="msvalidate.01" content="43A4AF45BBD0BE5F7D4DA2720F5FF6
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1">
 <link rel="icon" type="image/svg+xml" href="/logo.svg?v=1"><link rel="preload" href="/dm.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="${asset('kit.css')}"><script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"}}</script></head>
+<link rel="stylesheet" href="${asset('kit.css')}"><script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"${home?`,"/kit.mjs":"${asset('kit.mjs')}","/templates.mjs":"${asset('templates.mjs')}"`:''}}}</script></head>
 <body data-kit data-templates="${templates.map(t=>t.id).join(' ')}"><a class="skip" href="#main">Skip to content</a>
 <header><div class="nav wrap">${brand}<nav>${link('/','Animation maker')}${link('/templates/','Templates')}${link(guide,'How to use')}</nav>
 ${home?'<button class="black" id="download" disabled>'+i('download',18)+'Export MP4</button>':example?'<a class="black" href="/?template='+example.id+'" data-example>Edit '+(example.width>example.height?'lesson':'Short')+' '+i('arrow',17)+'</a>':'<a href="/" class="black">Open maker '+i('arrow',17)+'</a>'}</div></header>
@@ -67,7 +92,8 @@ ${live&&!error?`<aside class="measureChoice" id="measureChoice" aria-label="Opti
 <main id="main" class="wrap">${body}</main>
 <footer><div class="wrap">${brand}<nav>${link('/about/','About')}${link('/contact/','Contact')}${link('/privacy/','Privacy')}${link('/terms/','Terms')}${mail}${live&&!error?'<button hidden id="privacyChoices">Analytics choices</button><span id="choiceResult" role="status"></span>':''}</nav></div></footer>
 ${live&&!error?`<script type="module" src="${asset('analytics.mjs')}"></script>`:''}
-<script type="module" src="${home?'/app.mjs':asset('pages.mjs')}"></script></body></html>`);
+${home?`<script id="voiceTracks" type="application/json">${JSON.stringify(tracks)}</script>`:''}
+<script type="module" src="${home?asset('app.mjs'):asset('pages.mjs')}"></script></body></html>`);
 }
 const accent=s=>`<span class="marker">${s}<svg viewBox="0 0 250 18" preserveAspectRatio="none" aria-hidden="true"><path d="M4 12Q83 -2 243 8 M22 13Q120 4 230 12" fill="none" stroke="#FFD139" stroke-width="7" stroke-linecap="round"/></svg></span>`;
 const doodles=`<svg class="flight" aria-hidden="true" viewBox="0 0 160 90" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.3"><path d="M5 67C50 99 91 50 62 39S31 95 107 43" stroke-dasharray="5 7"/><path d="M95 28L151 6 132 60 118 39Z" fill="#ffda46"/><path d="M151 6L118 39 113 53 111 35Z" fill="white"/><path d="M113 53L124 48"/></svg>
@@ -98,7 +124,7 @@ heading('Free Stickman '+accent('Animation')+' Maker','Edit five English lines t
 <p class="note inputHint">Use 5–19 words per line. Skip numbers and percentages.</p>
 <div class="options">${select('Style','style','art',[['color','Color doodle'],['bw','Ink'],['modern','Modern'],['whiteboard','Whiteboard']])}
 ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['bf_emma','Emma · UK'],['am_michael','Michael · US']])}</div>
-<p class="note" id="voiceNote" hidden>Play or animate to generate narration on this device. The first download is about 90 MB.</p>
+<p class="note" id="voiceNote" hidden>New narration is generated on this device. The first download is about 90 MB. Choose No voice to skip it.</p>
 <button class="yellow" id="generate">${i('spark',22)}Animate video</button>
 </form>
 <div class="status" role="status"><p id="message"></p><p id="sbErrors" hidden></p></div>
@@ -123,7 +149,7 @@ ${cards(['growth','phone','key','practice'].map(id=>templates.find(t=>t.id===id)
 ${question('How do I turn a script into an animation?','Write five English lines with 5–19 words each. Skip numbers and percentages. Each line becomes a scene. Use concrete actions such as “She picks up the key.” Select Animate video, then use the pencil on a thumbnail to change a shot.')}
 ${question('Can I make a vertical video?','Yes. Choose 9:16 above the preview. Landscape uses a wider stage and can look different. Check the framing before exporting.')}
 ${question('Can I download a free MP4 without a watermark?','Yes. Choose Export MP4, select 720p or 1080p and click Download MP4. You do not need an account or credits. Save your video before leaving the page. Your script stays in this browser tab.')}
-${question('How are the scenes and voices made?','The editor matches your script to a library of actions and objects using rules. The starter example includes Heart narration. For new lines or another voice, press Play to generate narration on your device. Captions use estimated word timing.')}
+${question('How are the scenes and voices made?','The editor matches your script to a library of actions and objects using rules. Every template comes with English narration. Select No voice for sound effects only. For new lines or another voice, press Play to generate narration on your device. Captions use estimated word timing.')}
 ${question('What if my download fails?','Use a current desktop browser with H.264 and AAC encoding support. Try 720p and No voice, keep the tab open, and check the download settings in your browser.')}
 </section>
 <dialog id="exportDialog" aria-labelledby="outTitle"><div class="sectionhead"><h2 id="outTitle">Export MP4</h2>${close}</div><p id="exportInfo"></p>
@@ -142,22 +168,22 @@ pathsToExamples()+
 '<div class="filters" role="group" aria-label="Filter templates">'+['All','Education','Productivity','Motivation','Storytelling'].map(a=>'<button aria-pressed="'+(a==='All')+'">'+a+'</button>').join('')+'</div>'+cards(gallery,true)+
 '<section class="faq"><h2>Using a stick figure animation template</h2>'+
 question('Which template works for a lesson or a short story?','For a 16:9 lesson, <a href="/stick-figure-explainer-video/">watch a seed grow</a> and try changing the third line. For a 9:16 Short, <a href="/stick-figure-animation-for-youtube-shorts/">watch two friends share a phone</a> and write a new ending. The <a href="/how-to-make-stick-figure-animation/">spare key tutorial</a> shows how to edit a scene and add narration.')+
-question('What can I edit and download?','Each template opens as five editable lines in your browser. Change the script, adjust a shot with the pencil, then export your own MP4 without an account or watermark. You can also download the finished sample videos from the lesson, Shorts and tutorial pages.')+
+question('What can I edit and download?','Each template opens with five editable lines and English narration. Choose No voice for sound effects only. Change the script, adjust a shot with the pencil, then export your own MP4 without an account or watermark. You can also download the finished sample videos from the lesson, Shorts and tutorial pages.')+
 '</section>');
-for(const example of examples)page(example.path,example.title,example.description,exampleBody(example));
+for(const example of examples)page(example.path,example.title,example.description,exampleBody(example,asset(example.id+'.mp4')));
 const link='<a class="yellow" href="/?template=key#portrait">Edit this 9:16 story '+i('arrow')+'</a>';
 const article=(h,main)=>`<article><h1>${h}</h1>${main}</article>`;
 page(guide,'How to Make a Stick Figure Animation Without Drawing | StickmanKit','Make a short stickman video in your browser. Try a five-line sample, adjust the action, choose captions and export an MP4.',
 article('How to make a stick figure animation',`
 <p>Follow a spare key from a table to a friend’s bag. This short story uses an object, a handoff and a visible ending.</p>
-<div class="lesson"><div class="example-film"><video controls playsinline preload="none" src="/key.mp4" poster="/art/key-cover.webp" aria-label="The spare key, with English narration and embedded subtitles"></video><button class="black" id="playExample">${i('play',16)}Play example · 12s</button>
-${sampleTools('key',404,720)}</div><div>
+<div class="lesson"><div class="example-film"><video controls playsinline preload="none" src="${asset('key.mp4')}" poster="/art/key-cover.webp" aria-label="The spare key, with English narration and embedded subtitles"></video><button class="black" id="playExample">${i('play',16)}Play example · 12s</button>
+${sampleTools('key',404,720,asset('key.mp4'))}</div><div>
 <h2>Write one action per line</h2><p>Use five short English sentences. Each needs 5–19 words and up to 130 characters. Skip numbers. Name the object when it changes hands.</p>
 <blockquote>${templates.find(t=>t.id==='key').lines.join('<br>')}</blockquote>${link}
-<p class="sample-note">Opens in portrait with narration off. Choose Heart · US to match the sample voice.</p></div></div>
+<p class="sample-note">Opens in portrait with Heart · US narration. Press Play to hear it.</p></div></div>
 <h2>Preview the five scenes</h2><p>The example opens ready to play. After you change the wording, choose Animate video. Click a thumbnail to play that scene. Check that the key stays with the right person.</p>
 <h2>Change a shot</h2><p>Choose the pencil on the second frame. Change its heading to “A spare key” and save. Scene edits keep the other shots intact. Some linked objects and poses are locked to preserve the handoff. To change the story itself, edit the main script and animate again.</p>
-<h2>Choose a format and voice</h2><p>To match the sample, choose 9:16, Color doodle and Heart · US. Choose 16:9 for a landscape video. CC turns captions on or off. Choose a voice and press Play or Animate video. The homepage example includes Heart narration. New narration needs a one-time download of about 90 MB. The speaker mutes both voice and effects in the preview only. Choose No voice to export with sound effects alone.</p>
+<h2>Choose a format and voice</h2><p>To match the sample, choose 9:16, Color doodle and Heart · US. Choose 16:9 for a landscape video. CC turns captions on or off. Choose a voice and press Play or Animate video. Every template includes Heart narration. New lines or a different voice may need a one-time download of about 90 MB. The speaker mutes both voice and effects in the preview only. Choose No voice to export with sound effects alone.</p>
 <h2>Save the MP4</h2><p>Choose Export MP4 and a quality setting, then Download MP4. On slower devices try 720p. Keep this tab open until your download finishes. A current desktop browser with H.264 and AAC encoding is required.</p>
 <p><a href="/templates/">Browse more scripts →</a></p>${pathsToExamples()}`));
 page('/about/','About StickmanKit','Learn how StickmanKit turns five sentences into an editable stick figure animation.',article('About StickmanKit',`<p>Jazfox maintains StickmanKit, a free browser editor for teachers, short video creators and anyone with a small story to tell.</p><p>Five lines become five scenes. A rule-based director matches words to actions, settings and objects. You can change a scene or start again with a different script. It works best with everyday actions you can see.</p><p>Preview and video encoding happen on your device. Optional voiceover uses Kokoro. There is no account or cloud project library.</p><a class="yellow" href="/templates/">Explore templates ${i('arrow')}</a>`));
@@ -166,7 +192,7 @@ page('/contact/','Feedback & support | StickmanKit','Prepare a private issue sum
 <label>What were you trying to do?<textarea rows="2" id="expected" placeholder="For example, move the key in the third scene"></textarea></label>
 <label>What happened?<textarea rows="3" id="feedback" placeholder="Describe the result or the error you saw"></textarea></label>
 <pre id="summary" aria-live="polite" hidden></pre><button class="yellow" id="copy">Copy feedback</button><p id="copied" role="status"></p>`));
-page('/privacy/','Privacy | StickmanKit','Learn how scripts, optional narration, site requests and video downloads work in your browser.',article('Privacy',`<h2>Scripts and videos</h2><p>Scripts, scene edits, generated audio and video frames are processed in this tab. The editor does not send your text or generated video to a server. Refreshing or leaving can discard your work. Exported files stay wherever you save them.</p><h2>Network requests</h2><p>Your browser requests this site’s files from the host. If you select narration, the speech engine may also download model, voice and runtime files from Hugging Face and content delivery networks. They can receive request details such as your IP address and browser type. Your browser may cache these files. You can skip those requests by using No voice.</p><h2>Feedback and measurement</h2><p>There is no sign-in or advertising. The editor keeps timing information in memory during the session.</p><p>On the main site, Google Analytics loads only if you choose Allow analytics. It uses cookies to count visits, template choices, sample plays, sample download clicks, editor previews and MP4 files ready for download. A click or export does not confirm a saved file. After you choose a template, this tab carries its public ID and the previous site section to the editor for attribution within one minute. We discard this temporary record on arrival or withdrawal.</p><p>With your permission, your browser checks for a recognized link tag or referring site. It sends Google a fixed source label for supported search engines, ChatGPT, YouTube, TikTok, X and selected directories. It never sends the referring URL or your search terms. A shared campaign link may travel beyond its original platform.</p><p>For the X challenge, if you allow analytics we count visits from the tagged link, the first time you apply a new ending and completed exports with that ending or another new ending. Only edits that keep the first four lines count. The comparison stays in your browser. We count these actions for 30 minutes on this page.</p><p>With analytics allowed, we count visitors from tagged TikTok and YouTube Shorts links separately. We also count how many of those visitors finish an MP4 export in this tab within 30 minutes of their visit. When you follow a site link in this tab, session storage passes the platform, visit time, link time and public destination to the next page for up to one minute. We discard this record on arrival or withdrawal. We send Google event names for the tagged visit and any completed exports. Google receives browser and device information and the public page path. We exclude query strings, referring URLs, scripts, filenames, video files and feedback text from these events. We keep your choice in this browser’s local storage. Choose Analytics choices in the footer and Decline to stop analytics and remove its cookies. The editor works either way.</p><p> Feedback is copied only when you request it. You choose whether to share it.${mail?' If you email support, Cloudflare routes your address and message to our Gmail inbox so we can respond.':''}</p><a href="/contact/">Feedback & support</a>`));
+page('/privacy/','Privacy | StickmanKit','Learn how scripts, optional narration, site requests and video downloads work in your browser.',article('Privacy',`<h2>Scripts and videos</h2><p>Scripts, scene edits, generated audio and video frames are processed in this tab. The editor does not send your text or generated video to a server. Refreshing or leaving can discard your work. Exported files stay wherever you save them.</p><h2>Network requests</h2><p>Your browser requests this site’s files from the host. The original template voices load from this site. If you play or animate new text with narration or use a different voice, the speech engine may also download model, voice and runtime files from Hugging Face and content delivery networks. They can receive request details such as your IP address and browser type. Your browser may cache these files. You can skip those requests by using No voice.</p><h2>Feedback and measurement</h2><p>There is no sign-in or advertising. The editor keeps timing information in memory during the session.</p><p>On the main site, Google Analytics loads only if you choose Allow analytics. It uses cookies to count visits, template choices, sample plays, sample download clicks, editor previews and MP4 files ready for download. A click or export does not confirm a saved file. After you choose a template, this tab carries its public ID and the previous site section to the editor for attribution within one minute. We discard this temporary record on arrival or withdrawal.</p><p>With your permission, your browser checks for a recognized link tag or referring site. It sends Google a fixed source label for supported search engines, ChatGPT, YouTube, TikTok, X and selected directories. It never sends the referring URL or your search terms. A shared campaign link may travel beyond its original platform.</p><p>For the X challenge, if you allow analytics we count visits from the tagged link, the first time you apply a new ending and completed exports with that ending or another new ending. Only edits that keep the first four lines count. The comparison stays in your browser. We count these actions for 30 minutes on this page.</p><p>With analytics allowed, we count visitors from tagged TikTok and YouTube Shorts links separately. We also count how many of those visitors finish an MP4 export in this tab within 30 minutes of their visit. When you follow a site link in this tab, session storage passes the platform, visit time, link time and public destination to the next page for up to one minute. We discard this record on arrival or withdrawal. We send Google event names for the tagged visit and any completed exports. Google receives browser and device information and the public page path. We exclude query strings, referring URLs, scripts, filenames, video files and feedback text from these events. We keep your choice in this browser’s local storage. Choose Analytics choices in the footer and Decline to stop analytics and remove its cookies. The editor works either way.</p><p> Feedback is copied only when you request it. You choose whether to share it.${mail?' If you email support, Cloudflare routes your address and message to our Gmail inbox so we can respond.':''}</p><a href="/contact/">Feedback & support</a>`));
 page('/terms/','Terms of use | StickmanKit','Read the terms of use for the free StickmanKit browser editor.',article('Terms of use',`<p>Use the editor with material you have the right to use. You are responsible for the text you enter and for reviewing the video before sharing it. Do not use it to impersonate, harm or mislead others.</p><p>The editor is provided free of charge. Visuals and speech may be inaccurate. Performance and export support depend on your device. Save a copy of your video before leaving.</p><h2>Credits</h2><p>Includes <a href="/kokoro-LICENSE.txt">Kokoro JS</a>, <a href="/mediabunny-LICENSE.txt">Mediabunny</a>, <a href="/dm-LICENSE.txt">DM Sans</a>, <a href="/patrick-hand-LICENSE.txt">Patrick Hand</a>, <a href="/caveat-LICENSE.txt">Caveat</a> and <a href="/noto-sans-LICENSE.txt">Noto Sans</a>.</p>`));
 page('/404.html','Page not found | StickmanKit','Return to the animation maker.',article('Page not found','<p>This page is missing.</p><a href="/" class="yellow">Open the maker</a>'));
 write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+urls.map(url=>'<url><loc>'+url+'</loc></url>').join('')+'</urlset>');

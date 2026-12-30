@@ -164,6 +164,35 @@ test('suppress implicit views before tag startup and expire both GA cookie scope
   }
 });
 
+test('every template has five audible, distinct Heart clips matched to its script',()=>{
+  const html=read('index.html');
+  const index=JSON.parse(html.match(/<script id="voiceTracks" type="application\/json">([^<]+)<\/script>/)?.[1]||'{}');
+  assert.deepEqual(Object.keys(index).sort(),templates.map(t=>t.id).sort());
+  for(const {id,lines} of templates){
+    const {url,lengths}=index[id];
+    assert.match(url,/^\/voices\/[a-z-]+\.wav\?v=[a-f0-9]{12}$/);
+    const bytes=readFileSync(new URL(url.slice(1).split('?')[0],root));
+    assert.equal(url,'/voices/'+id+'.wav?v='+createHash('sha256').update(bytes).digest('hex').slice(0,12));
+    assert.equal(bytes.readUInt16LE(20),1);
+    assert.equal(bytes.readUInt16LE(22),1);
+    assert.equal(bytes.readUInt32LE(24),24000);
+    assert.equal(bytes.readUInt16LE(34),16);
+    assert.equal(lengths.length,lines.length);
+    const pcm=new Int16Array(bytes.buffer,bytes.byteOffset+44,(bytes.length-44)/2);
+    let pos=0;
+    const clips=new Set();
+    for(const n of lengths){
+      const part=pcm.subarray(pos,pos+n);
+      pos+=n;
+      assert.ok(n>24000&&part.slice(0,12000).some(x=>Math.abs(x)>500),id);
+      assert.ok(part.filter(x=>Math.abs(x)>320).length>6000,id);
+      assert.ok(Math.sqrt(part.reduce((sum,x)=>sum+x*x,0)/n)>1200,id);
+      clips.add(createHash('sha256').update(part).digest('hex'));
+    }
+    assert.equal(pos,pcm.length);
+    assert.equal(clips.size,lines.length);
+  }
+});
 test('the starter script ships with five distinct, audible mono Heart clips',()=>{
   assert.equal(templates[0].id,'first-run');
   assert.deepEqual(templates[0].lines,[
@@ -201,7 +230,7 @@ for(const [path,id,width,height] of [
   }
   const template=templates.find(t=>t.id===id);
   assert.equal(template.ratio,width>height?'wide':'portrait');
-  assert.ok(html.includes('width="'+width+'" height="'+height+'" src="/'+id+'.mp4"'));
+  assert.ok(html.includes('width="'+width+'" height="'+height+'" src="/'+id+'.mp4?v='));
   assert.equal(html.split('href="/?template='+id+'"').length-1,2);
   const parts=[...html.matchAll(/data-start="([\d.]+)"><b>\d<\/b>([^<]+)<\/button>/g)];
   assert.deepEqual(parts.map(m=>m[2]),template.lines);
@@ -271,8 +300,20 @@ test('sample and editor events are separate, carry only known context and never 
 test('sample download matches its video and tutorial preset is scoped to the guide',()=>{
  for(const [page,id] of [['how-to-make-stick-figure-animation','key'],['stick-figure-animation-for-youtube-shorts','phone'],['stick-figure-explainer-video','growth']]){
    const html=read(page+'/index.html');
-   assert.ok(html.includes('download="stickmankit-'+id+'.mp4" href="/'+id+'.mp4"'));
-   assert.ok(html.includes('src="/'+id+'.mp4"'));
+   const video=readFileSync(new URL(id+'.mp4',root));
+   const url='/'+id+'.mp4?v='+createHash('sha256').update(video).digest('hex').slice(0,12);
+   assert.ok(html.includes('download="stickmankit-'+id+'.mp4" href="'+url+'"'));
+   assert.ok(html.includes('src="'+url+'"'));
+   assert.match(html,/Heart narration/);
+   assert.doesNotMatch(html,/no narration|narration off/i);
+   const c=consent(undefined,'/'+page+'/');
+   c.el('accept').onclick();
+   follow(c,url);
+   follow(c,url+'&script=private');
+   const clicks=c.events().filter(r=>r[1]==='sample_download_click');
+   assert.equal(clicks.length,1);
+   assert.equal(clicks[0][2].item_id,id);
+   assert.doesNotMatch(JSON.stringify(clicks),/private|\.mp4/);
    assert.ok(html.includes('class="sample-error" role="status"'));
    assert.doesNotMatch(html,/Video unavailable|Try again/i);
    assert.equal(html.includes('/?template=key#portrait'),id==='key');
@@ -665,11 +706,8 @@ test('both examples describe the edit and accurate audio options beside the actu
     assert.match(lead,/captions/i);
     assert.match(lead,id==='growth'?/line three/i:/scene four/i);
     assert.match(lead,id==='growth'?/16:9/:/9:16/);
-    if(id==='phone'){
-      assert.match(lead,/no narration/i);
-      assert.match(lead,/English voice/i);
-      assert.match(html,/90 MB/);
-    }
+    assert.match(lead,/English narration/i);
+    assert.match(html,/90 MB/);
     assert.match(html,/H\.264 and AAC/);
     assert.doesNotMatch(html,/Video unavailable/i);
   }
@@ -678,7 +716,7 @@ test('both examples describe the edit and accurate audio options beside the actu
 test('visitors receive matching style, player and consent assets when page markup changes',()=>{
   for(const path of ['index.html','templates/index.html','how-to-make-stick-figure-animation/index.html','stick-figure-explainer-video/index.html','stick-figure-animation-for-youtube-shorts/index.html']){
     const html=read(path);
-    for(const file of ['kit.css',...(path==='index.html'?[]:['pages.mjs']),...(process.env.KIT_PUBLIC==='1'?['analytics.mjs']:[])]){
+    for(const file of ['kit.css',...(path==='index.html'?['app.mjs','kit.mjs']:['pages.mjs']),...(process.env.KIT_PUBLIC==='1'?['analytics.mjs']:[])]){
       const hash=createHash('sha256').update(read(file)).digest('hex').slice(0,12);
       assert.ok(html.includes('/'+file+'?v='+hash),path+' '+file);
     }

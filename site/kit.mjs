@@ -10,19 +10,23 @@ const fields=[...document.querySelectorAll('.row input')];
 export const wide=()=>$('ratio').value==='wide';
 export const captions=()=>$('captions').getAttribute('aria-pressed')==='true';
 export const soundOn=()=>$('sound').getAttribute('aria-pressed')==='true';
-export async function starterVoice(script,cache){
-  const {lines}=templates[0];
-  if(script!==lines.join('\n'))return;
+export const voiceTemplate=script=>templates.find(t=>t.lines.join('\n')===script);
+export async function starterVoice({id,lines},cache){
+  const {url,lengths}=JSON.parse($('voiceTracks').textContent)[id];
+  const response=await fetch(url,{signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw Error('Missing template audio');
   const decoder=new OfflineAudioContext(1,1,24000);
-  const signal=AbortSignal.timeout(8000);
-  const clips=await Promise.all(lines.map(async(line,i)=>{
-    const response=await fetch('/first-run/'+(i+1)+'.wav',{signal});
-    if(!response.ok)throw Error('Missing starter clip');
-    const audio=await decoder.decodeAudioData(await response.arrayBuffer());
-    return ['af_heart\n'+line,{samples:audio.getChannelData(0),sampleRate:audio.sampleRate}];
-  }));
+  const audio=await decoder.decodeAudioData(await response.arrayBuffer());
+  if(audio.sampleRate!==24000||audio.length!==lengths.reduce((a,b)=>a+b,0))throw Error('Incomplete template audio');
+  let start=0;
+  const clips=lines.map((line,i)=>{
+    const samples=audio.getChannelData(0).slice(start,start+lengths[i]);
+    start+=lengths[i];
+    if(!samples.some(x=>Math.abs(x)>.02))throw Error('Silent template audio');
+    return ['af_heart\n'+line,{samples,sampleRate:audio.sampleRate}];
+  });
+  // Commit only after all five lines decode, so retry can't mix old and new takes.
   for(const [key,clip] of clips)cache.set(key,clip);
-  $('voiceSel').value='af_heart';
 }
 const time=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export function position(t,total,i){
@@ -42,7 +46,8 @@ export function sync(busy,dirty,timeline){
   $('download').disabled=busy||dirty||!timeline;
   $('exportBtn').disabled=busy||dirty||!timeline;
   const missing=$('voiceSel').value&&timeline?.scenes.some(s=>!s.audio);
-  $('voiceNote').hidden=!$('voiceSel').value||(!dirty&&!missing);
+  const bundled=$('voiceSel').value==='af_heart'&&voiceTemplate($('script').value.trim());
+  $('voiceNote').hidden=!!bundled||!$('voiceSel').value||(!dirty&&!missing);
   $('generate').innerHTML=busy&& !$('exportDialog').open?'Preparing video…':icon('spark',22)+'Animate video';
   $('mobileExport').disabled=$('download').disabled;
   if(!timeline)return;
