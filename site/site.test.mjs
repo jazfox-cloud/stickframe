@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
+import './lessons.test.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {createCanvas,Path2D} from '@napi-rs/canvas';
-import {templates} from './templates.mjs';
+import {templates,editorTemplate} from './templates.mjs';
 import {wideStage} from './stage.mjs';
 import {fromScript} from '../preview/scenes.mjs';
 import {check} from '../preview/director.mjs';
@@ -193,7 +194,19 @@ test('every template has five audible, distinct Heart clips matched to its scrip
     assert.equal(clips.size,lines.length);
   }
 });
-test('the starter script ships with five distinct, audible mono Heart clips',()=>{
+test('the initial editor, shared image and raw HTML all open on the narrated seed lesson',()=>{
+  const home=read('index.html'),seed=templates.find(t=>t.id==='growth');
+  for(const id of [null,undefined,'','missing'])assert.equal(editorTemplate(id),seed);
+  for(const t of templates)assert.equal(editorTemplate(t.id),t);
+  assert.deepEqual([...home.matchAll(/<input aria-label="Scene \d narration"[^>]+value="([^"]+)"/g)].map(m=>m[1]),seed.lines);
+  assert.match(home,/property="og:image" content="https:\/\/stickmankit.com\/art\/growth\.webp/);
+  assert.match(home,/Play with sound/);
+  const mp4=read('stick-figure-explainer-video/index.html').match(/src="(\/growth\.mp4\?v=[a-f0-9]+)"/)[1];
+  assert.ok(home.includes('href="'+mp4+'"'));
+  assert.doesNotMatch(home,/<video|\bautoplay\b/);
+});
+
+test('the original running template keeps five distinct, audible mono Heart clips',()=>{
   assert.equal(templates[0].id,'first-run');
   assert.deepEqual(templates[0].lines,[
     'I wave hello to a brand new day.',
@@ -272,7 +285,8 @@ test('every rendered editor route counts one choice after consent and none after
      count++;
    }
  }
- assert.equal(count,49);
+ // Two new whiteboard choices on the lesson page and two in the gallery.
+ assert.equal(count,53);
 });
 test('sample and editor events are separate, carry only known context and never accept arbitrary slugs',()=>{
  const tab=new Map();
@@ -581,11 +595,11 @@ test('X expires in the original document, works without storage and does not inh
 test('a failed scene offers one retry at the same cue and clears its message on recovery',async()=>{
   const listeners={},shot={dataset:{start:'6.2'}},failure={hidden:true,
     replaceChildren(...children){this.children=children}};
-  const player={addEventListener:(name,fn)=>listeners[name]=fn,
+  const player={volume:1,muted:false,addEventListener:(name,fn)=>listeners[name]=fn,
     load(){this.error=null;this.currentTime=0},
     async play(){if(this.error)throw new Error('missing video');listeners.playing()}};
   const document={createElement:()=>({}),querySelectorAll:q=>q.startsWith('.script-sheet')?[shot]:[],
-    querySelector:q=>({'.lesson video,.demo video':player,'.sample-error':failure,'.demo video':player})[q]};
+    querySelector:q=>({'.lesson video,.demo video':player,'.sample-error':failure,'.demo video':player,'#playExample':{},'#sampleUnmute':{}})[q]};
   runInNewContext(read('pages.mjs'),{document,matchMedia:()=>({matches:false})});
   assert.equal(failure.hidden,true);
   player.play=async()=>{player.error={};listeners.error();throw new Error('broken')};
@@ -721,4 +735,36 @@ test('visitors receive matching style, player and consent assets when page marku
       assert.ok(html.includes('/'+file+'?v='+hash),path+' '+file);
     }
   }
+});
+
+test('the HTML starts on Heart and advertises the lesson controls without a silent first state',()=>{
+ const html=read('index.html');
+ assert.match(html,/id="voiceSel"[^>]*><option value="af_heart"/);
+ assert.match(html,/id="lessonChoice" hidden/);
+ assert.match(html,/id="playStage"[^>]+disabled/);
+ for(const file of ['lesson-stage.mjs','lessons.mjs','voice-level.mjs','plan.mjs','process.mjs']){
+  assert.ok(html.includes('/'+file+'?v='+createHash('sha256').update(read(file)).digest('hex').slice(0,12)));
+ }
+ const gallery=read('templates/index.html');
+ assert.equal((gallery.match(/<span>Whiteboard ·/g)||[]).length,3);
+ for(const page of ['how-to-make-stick-figure-animation','stick-figure-explainer-video','stick-figure-animation-for-youtube-shorts']){
+   const body=read(page+'/index.html');
+   assert.doesNotMatch(body,/<video[^>]+(?:autoplay|muted)/);
+   assert.ok(body.includes('id="sampleUnmute"'));
+   assert.ok(body.includes('id="playExample"'));
+ }
+});
+test('native mute and zero volume offer an explicit recovery, never forced sound',async()=>{
+ const listeners={},unmute={},watch={};
+ const player={volume:0,muted:true,paused:true,addEventListener:(k,f)=>listeners[k]=f,
+   async play(){this.paused=false;listeners.play()}};
+ const document={querySelectorAll:()=>[],querySelector:q=>({'.lesson video,.demo video':player,'#playExample':watch,'#sampleUnmute':unmute})[q]};
+ runInNewContext(read('pages.mjs'),{document});
+ assert.equal(player.muted,true);assert.equal(unmute.hidden,false);
+ await watch.onclick();
+ assert.equal(player.muted,true);
+ unmute.onclick();
+ assert.equal(player.muted,false);assert.equal(player.volume,1);assert.ok(unmute.hidden);
+ player.volume=0;listeners.volumechange();
+ assert.equal(unmute.hidden,false);
 });

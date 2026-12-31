@@ -783,11 +783,12 @@ function processShot(s,ch,t,last){
   const moving=object||prev&&/\b(it|this|rotation|motion|speed|spinning|blades?|hub|rim)\b/.test(t);
   const stopping=object&&/\b(?:comes? to (?:a (?:stop|halt)|rest)|stops?)[.!]?$/.test(t);
   if(moving&&(prev||spin||stopping)&&!/\b(turns? (?:off|on|into)|fan of|turns? (?:red|green|blue))\b/.test(t)){
-    const mode=/\b(remain\w*|stay\w*|is|sits?) (?:completely )?(?:still|motionless|stationary|stopped)\b/.test(t)?'still':
-      /\b(stops?|stopping|halt|to rest)\b/.test(t)?'stop':
-      /\b(slower|slows?|loses? speed|deceler\w*)\b/.test(t)?'slower':
-      /\b(faster|speeds? up|gains? speed|acceler\w*)\b/.test(t)?'faster':
-      /\b(begins?|starts?|resumes?)\b/.test(t)?'start':spin?'steady':null;
+    const mode=/\b(stops?|stopping|halt|to rest)\b/.test(t)?'stop':
+      /\b(remain\w*|stay\w*|is|sits?) (?:completely )?(?:still|motionless|stationary|stopped)\b/.test(t)?'still':
+      /\b(slower|slows?|slowing|(?:loses?|losing) (?:its )?speed|deceler\w*)\b/.test(t)?'slower':
+      /\b(faster|speeds? up|(?:gains?|gathers?|picks? up) (?:more )?speed|acceler\w*)\b/.test(t)?'faster':
+      /\b(begins?|starts?|resumes?)\b/.test(t)?'start':
+      spin||prev&&/\b(steady|constant|same|even) speed\b/.test(t)?'steady':null;
     if(!mode)return false;
     const reverse=/\b(counterclockwise|anticlockwise)\b/.test(t)?true:
       /\bclockwise\b/.test(t)?false:prev&&last.reverse===true;

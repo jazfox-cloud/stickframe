@@ -10,6 +10,7 @@ export function sampleTools(id,width,height,url){
  return `<div class="sample-tools">
   <div>${width} × ${height} · ${info} · English captions</div>
   <a download="stickmankit-${id}.mp4" href="${url}">Download sample MP4 · ${mb} MB</a>
+  <button class="quiet" id="sampleUnmute" hidden>Turn on sound</button>
   <div class="sample-error" role="status" hidden></div>
  </div>`;
 }
@@ -20,18 +21,18 @@ export const examples=[
   title:'Stick Figure Explainer Video Maker for Lessons | StickmanKit',
   description:'Watch a seed grow in five scenes. Edit the English script, check each stage and export a captioned 16:9 MP4 for free without an account.',
   heading:'Make a stick figure explainer video', subject:'From seed to flower',
-  intro:'Turn five English lines into a 16:9 lesson with English narration and captions. Watch the seed sprout, then edit line three to show a different step. Export a free MP4 without signing up or adding a watermark.',
+  intro:'Turn five English lines into a 16:9 whiteboard lesson with English narration and captions. Watch the seed sprout, then edit line three to show a different step. Export a free MP4 without signing up or adding a watermark.',
   action:'Edit this 16:9 lesson', width:1280, height:720,
   alt:'A stick figure points to a seed as it grows roots, a shoot, leaves and a flower.',
   how:'How to show a process in five scenes',
   steps:[
    ['Pick a starting point','Begin with something your audience can see. Here the seed sits under the soil. Pause after the root appears and ask what will break the surface next.'],
    ['Change one thing at a time','Try changing the third line to “A green shoot pushes through the soil.” Select Animate video, then compare scenes two and three. The root should stay below the soil.'],
-   ['Check the result','The final flower gives the class an ending they can recognize. Use the pencil on a thumbnail to adjust a heading or an available action. Leave captions on for silent viewing.']
+   ['Check the result','The final flower gives the class an ending they can recognize. Compare Whiteboard and Classic in the editor. Custom actions or props switch the lesson to Classic. Leave captions on for silent viewing.']
   ],
   faq:['Can I show the lesson without sound?','Yes. Mute the player to follow the English captions. Pause after the root appears and ask the class what comes next. Select line three to reveal the shoot.'],
   question:'Can I explain a different topic?',
-  answer:'Try <a href="/?template=bus">setting aside bus fare</a> to show a budgeting habit, or <a href="/?template=recall">closing a book to practice recall</a>. The editor uses a library of actions and objects. Check each shot, especially if you describe an abstract idea or a specialized diagram.'
+  answer:'Try the whiteboard lessons on <a href="/?template=bounce">a bouncing ball</a> and <a href="/?template=wheel">a wheel slowing down</a>. For everyday scenes, try <a href="/?template=bus">setting aside bus fare</a> to show a budgeting habit, or <a href="/?template=recall">closing a book to practice recall</a>. The editor uses a library of actions and objects. Check each shot, especially if you describe an abstract idea or a specialized diagram.'
  },
  {
   id:'phone', path:'/stick-figure-animation-for-youtube-shorts/', label:'Stick figure animation for YouTube Shorts',
@@ -56,7 +57,7 @@ export function pathsToExamples(){
  return '<div class="example-links">'+examples.map(({label,path,width,height})=>
   `<a href="${path}"><span>${width>height?'16:9':'9:16'}</span>${label} ${icon('arrow',17)}</a>`).join('')+'</div>';
 }
-export function exampleBody(e,url){
+export function exampleBody(e,url,poster){
  const {lines}=templates.find(t=>t.id===e.id);
  let time=0;
  const list=lines.map((line,index)=>{
@@ -68,8 +69,8 @@ export function exampleBody(e,url){
  return `<div class="demo${vertical?' tall':''}">
   <div class="demo-title"><h1>${e.heading}</h1><p>${e.intro}</p></div>
   <figure>
-   <video controls playsinline preload="none" width="${e.width}" height="${e.height}" src="${url}" poster="/${e.id}-cover.jpg" aria-label="${e.alt}"></video>
-   <figcaption>${sampleTools(e.id,e.width,e.height,url)}</figcaption>
+   <video controls playsinline preload="none" width="${e.width}" height="${e.height}" src="${url}" poster="${poster}" aria-label="${e.alt}"></video>
+   <figcaption><button class="black" id="playExample">${icon('play',16)}Play with sound</button>${sampleTools(e.id,e.width,e.height,url)}</figcaption>
   </figure>
   <section class="script-sheet"><h2>${e.subject}</h2>
    <p>Select a line to play from that scene.</p>

@@ -116,6 +116,9 @@ const list=[
  'Your friend hands the phone back to you.']
 ];
 export const templates=list.map(([id,title,category,...lines])=>({id,title,category,lines,ratio:id==='phone'?'portrait':'wide'}));
+// Keep the maker's default independent from gallery order and legacy links.
+const featuredLesson=templates.find(t=>t.id==='growth');
+export const editorTemplate=id=>templates.find(t=>t.id===id)??featuredLesson;
 
 // Compare locally against the public template. Only the boolean leaves the editor.
 export function changedEnding(board){

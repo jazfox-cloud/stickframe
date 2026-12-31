@@ -50,15 +50,28 @@ if(player&&failure){
  });
  if(player.error)showFailure();
 }
-const movie=document.querySelector('.lesson video');
+const movie=player;
 if(movie){
  const watch=document.querySelector('#playExample');
+ const unmute=document.querySelector('#sampleUnmute');
+ const muted=()=>movie.muted||movie.volume===0;
+ function syncSound(){
+   unmute.hidden=!muted();
+   watch.textContent=movie.paused?(movie.ended?'Replay example':muted()?'Play muted':'Play with sound'):'Pause example';
+ }
+ unmute.onclick=()=>{
+   movie.muted=false;
+   if(!movie.volume)movie.volume=1;
+   syncSound();
+   if(movie.paused)playSample();
+ };
+ movie.addEventListener('volumechange',syncSound);
+ if(muted())syncSound();
  watch.onclick=async()=>{
    if(!movie.paused)return movie.pause();
    await playSample();
  };
- movie.addEventListener('play',()=>watch.textContent='Pause example');
- movie.addEventListener('pause',()=>watch.textContent=movie.ended?'Replay example':'Play example');
+ for(const e of ['play','pause','ended'])movie.addEventListener(e,syncSound);
 }
 
 const sample=document.querySelector('.demo video');

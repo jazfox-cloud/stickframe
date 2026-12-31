@@ -169,6 +169,14 @@ function rebuildTimeline() {
     return entry;
   });
   timeline = { scenes, total: start, events: sfxEvents(scenes, start) };
+  if(kit){
+    timeline.lesson=kit.planLesson(rawBoard.scenes,scenes);
+    if(timeline.lesson?.kind==='ball'){
+      timeline.impacts=timeline.lesson.shots.flatMap((shot,i)=>shot.phase==='bounce'?
+        (timeline.lesson.shots[i+1]?.phase==='bounce'?[0]:[0,.09+(shot.length-.09)*.64])
+          .map(dt=>({t:scenes[i].start+dt,type:'pop'})):[]);
+    }
+  }
   playhead = Math.min(playhead, timeline.total);
 
   const ttsCount = scenes.filter((s) => s.src === 'tts').length;
@@ -257,6 +265,7 @@ function drawFrameInto(c, t) {
   const i = sceneAt(Math.min(t, timeline.total - 1e-4));
   const entry = timeline.scenes[i];
   const local = Math.min(Math.max(t - entry.start, 0), entry.sceneDur - 1e-4);
+  if(kit?.paintLesson(c,timeline,i,local,styleId,kit.captions()))return;
   if(kit?.wide()){
     renderFrame(c,entry.prep,sb.characters,local,theme,Math.floor(t*FPS),
       {stage:kit.wideStage,cues:kit.captions()?entry.cues:null});
@@ -385,19 +394,24 @@ function sfxEvents(scenes, total) {
 
 // ----------------------------------------------------------------- playback
 function ensureAudio() {
-  if (!audioCtx) {
+  if (!audioCtx||audioCtx.state==='closed') {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     previewGain = audioCtx.createGain();
     previewGain.gain.value = kit && !kit.soundOn() ? 0 : 1;
     previewGain.connect(audioCtx.destination);
   }
-  if (audioCtx.state === 'suspended') void audioCtx.resume();
+  if (audioCtx.state !== 'running') audioCtx.resume().catch(()=>{});
   return audioCtx;
 }
 
 function stopScheduled() {
   for (const n of scheduled) { try { n.stop(); } catch { /* already stopped */ } }
   scheduled = [];
+}
+
+function soundEvents(){
+  if(!timeline.impacts||!kit?.activeLesson(timeline))return timeline.events;
+  return [...timeline.events.filter(e=>e.type==='success'),...timeline.impacts];
 }
 
 // Schedule voice buffers + SFX from `offset` seconds into the timeline.
@@ -423,7 +437,7 @@ function scheduleAudio(offset,end) {
   }
   if ($('sfxToggle').checked) {
     const vol = Number($('sfxVol').value);
-    for (const e of timeline.events) {
+    for (const e of soundEvents()) {
       if (e.t < offset||e.t>=end) continue;
       scheduled.push(...playSfx(ac, previewGain, e.type, t0 + (e.t - offset), vol));
     }
@@ -448,20 +462,44 @@ function playPreview(index) {
   playSelection(index);
 }
 
-let firstFramePlayed=false;
+let firstFramePlayed=false, cancelAudioWait;
+function soundBlocked(){
+  stopPlayback();
+  $('ttsStatus').textContent='Sound paused by your browser. Press Play to retry or allow sound for this site.';
+}
 function startPlayback(from,end=timeline?.total) {
   if (!timeline) return;
   if (from >= timeline.total - 0.05) from = 0;
+  // A browser can delay or refuse resume(). Keep the video and preview
+  // event at the starting frame until the audio clock is actually running.
+  if(kit){
+    stopPlayback();
+    const ac=ensureAudio();
+    $('ttsStatus').textContent='';
+    if(kit.soundOn()&&ac.state!=='running'){
+      playhead=from;drawAt(from);
+      $('ttsStatus').textContent='Starting audio…';
+      const resume=()=>{if(ac.state==='running')startPlayback(from,end)};
+      const timeout=setTimeout(soundBlocked,1800);
+      ac.addEventListener('statechange',resume);
+      cancelAudioWait=()=>{clearTimeout(timeout);ac.removeEventListener('statechange',resume)};
+      return;
+    }
+  }
   playOffset = from;
   playStartedAt = performance.now();
   playing = true;
   $('playBtn').textContent = '⏸ Pause';
   kit?.transport(true);
   scheduleAudio(from,end);
+  const clock=audioCtx.currentTime;
+  const timedAudio=kit&&audioCtx.state==='running';
   cancelAnimationFrame(rafId);
   const tick = () => {
     if (!playing) return;
-    playhead = playOffset + (performance.now() - playStartedAt) / 1000;
+    if(kit&&kit.soundOn()&&audioCtx.state!=='running')return soundBlocked();
+    const elapsed=timedAudio&&audioCtx.state==='running'?audioCtx.currentTime-clock:(performance.now()-playStartedAt)/1000;
+    playhead=playOffset+elapsed;
     if (playhead >= end) {
       playhead = Math.max(0,end-.001);
       drawAt(playhead);
@@ -479,6 +517,7 @@ function startPlayback(from,end=timeline?.total) {
 }
 
 function stopPlayback() {
+  cancelAudioWait?.();cancelAudioWait=undefined;
   playing = false;
   cancelAnimationFrame(rafId);
   stopScheduled();
@@ -586,6 +625,7 @@ async function synthesizeAll() {
       const samples = new Float32Array(total);
       let off = 0;
       for (const p of parts) { samples.set(p, off); off += p.length; }
+      kit?.levelReplacement(samples);
       created++;
       ttsCache.set(key, { samples, sampleRate });
       if(ttsCache.size>40)ttsCache.delete(ttsCache.keys().next().value);
@@ -602,6 +642,10 @@ async function synthesizeAll() {
   } catch (e) {
     console.error(e);
     if(studio&&e.message==='Voice stopped'){
+      if(kit){
+        status.textContent='Voice generation cancelled. Press Play to retry or choose No voice for effects only.';
+        return false;
+      }
       $('voiceSel').value='';rebuildTimeline();status.textContent='Voice stopped. Export with sound effects or choose a voice to retry.';return false;
     }
     if(bundled){
@@ -647,7 +691,7 @@ async function mixAudioOffline() {
   }
   if ($('sfxToggle').checked) {
     const vol = Number($('sfxVol').value);
-    for (const e of timeline.events) playSfx(offline, offline.destination, e.type, e.t, vol);
+    for (const e of soundEvents()) playSfx(offline, offline.destination, e.type, e.t, vol);
   }
   return offline.startRendering();
 }
@@ -745,7 +789,7 @@ async function exportMp4() {
 
     const blob = new Blob([output.target.buffer], { type: output.format.mimeType });
     const name = `${(sb.title || 'stickman').toLowerCase().replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'stickman'}-${styleId}.mp4`;
+      .replace(/^-|-$/g, '') || 'stickman'}-${kit?.activeLesson(timeline)?'whiteboard-':''}${styleId}.mp4`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -844,7 +888,8 @@ async function initStudio(){
   const {check,autoLight}=await import('/director.mjs');
   editor=await import('/editor.mjs');
   if(autoLight(navigator)){
-    $('quality').value='lite';$('voiceSel').value='';
+    $('quality').value='lite';
+    if(!kit)$('voiceSel').value='';
   }
   $('quality').onchange=clearDownload;
   $('skipVoice').onclick=async()=>{(await import('/speech.mjs')).stopVoice();};
@@ -883,7 +928,8 @@ async function initStudio(){
   $('applyEdit').onclick=()=>{
     const i=editingScene;
     try{
-      const revised=editor.saveScene(rawBoard,i);
+      let revised=editor.saveScene(rawBoard,i);
+      if(kit)revised=kit.revisedLesson(rawBoard,revised,i,fromScript,!!timeline.lesson);
       const previous=rawBoard.scenes.map(s=>s.narration).join('\n');
       const copy=$('script').value.trim().split(/\r?\n/).map(l=>l.trim()).filter(Boolean).join('\n');
       if(!setStoryboard(revised,'Edited'))throw Error('Check the wording and try again.');
@@ -895,7 +941,7 @@ async function initStudio(){
       $('editDialog').close();
       $('editError').textContent='';
       clearDownload();
-      $('message').textContent='Scene '+(i+1)+' updated. The other scenes are unchanged.';
+      $('message').textContent='Scene '+(i+1)+' updated. Check the preview before exporting.';
       $('ttsStatus').textContent='';
       playhead=timeline.scenes[i].start+.5;
       drawAt(playhead);
@@ -915,7 +961,7 @@ async function initStudio(){
       $('message').textContent=review.length?
         'Review the visuals in '+(review.length===1?'scene ':'scenes ')+review.join(', ')+'. See the scene list below.':
         'Five scenes ready. Use Edit for titles, actions and props.';
-      if(kit)$('message').textContent='Use the pencil on a scene to edit its actions and props.';
+      if(kit)$('message').textContent=kit.activeLesson(timeline)?'Whiteboard ready. Select Classic for scene edits.':'Use the pencil on a scene to edit its actions and props.';
       if($('voiceSel').value && timeline.scenes.some(s=>!s.audio) && !await synthesizeAll())return;
       playhead=0;drawAt(0);
       if(kit){playSelection(index);document.dispatchEvent(new CustomEvent('animation_preview',{detail:kit.changedEnding(board)}))}
@@ -965,10 +1011,14 @@ async function initStudio(){
   $('exportCancelBtn').onclick=()=>{exportCancelled=true;};
   if(kit){
     const initial=kit.bind({stopPlayback,clearDownload,fromScript,
-      setSound(on){if(previewGain)previewGain.gain.value=on?1:0},
+      setSound(on){
+        if(previewGain)previewGain.gain.value=on?1:0;
+        if(on&&playing&&audioCtx.state!=='running')startPlayback(playhead);
+      },
       redraw(){prevCanvasKey='';kit.strip(timeline,rawBoard,styleId);drawAt(playhead);pending()},
       seek(i){if(timeline&&!busy){stopPlayback();playhead=timeline.scenes[i].start+.35;drawAt(playhead)}}
     });
+    $('form').inert=false;
     await run(async()=>{
       await showBoard(fromScript(initial),'Script');
       $('voiceSel').value='af_heart';

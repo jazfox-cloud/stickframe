@@ -226,3 +226,24 @@ footer a[href^="mailto:"]{overflow-wrap:anywhere}
  .example-links{align-items:start;flex-direction:column}
  .example-links a{font-size:15px;min-height:38px}
 }
+
+/* Lesson mode changes the shot, while Style controls the palette. */
+#lessonChoice,#lessonChoice>div{display:flex;align-items:center}
+#lessonChoice{justify-content:space-between;gap:8px;margin:-3px 0 13px;font-size:14px;font-weight:720}
+#lessonChoice>div{background:#f4f3ee;border:1px solid var(--line);border-radius:10px;padding:3px}
+#lessonChoice button{font-size:14px;padding:6px 12px;border-radius:7px;min-height:32px}
+#lessonChoice [aria-pressed=true]{background:var(--ink);color:#fff}
+.viewer.expanded #lessonChoice{display:none}
+.stage{position:relative}
+#playStage{position:absolute;inset:0;width:100%;height:100%;padding:0}
+#playStage:focus-visible{outline-offset:-4px}
+#featureCover,#featureCover img{display:block;width:100%;height:100%;object-fit:contain;background:#fffdf5}
+#featurePlay{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--ink);background:var(--sun);border:1.6px solid;border-radius:30px;box-shadow:0 2px 0 var(--ink);font-size:15px;padding:10px 17px}
+#playStage:hover #featurePlay{background:#ffe785}
+@media(max-width:880px){.workbench.featured .viewer{order:-1}}
+@media(max-width:540px){#featurePlay{font-size:13px;padding:7px 12px;bottom:3%}}
+#opening{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:14px;font-weight:700;white-space:nowrap;background:#fffdf6;border-radius:12px;padding:9px 15px}
+#soundStatus:not(:empty),#lessonNote:not(:empty){font-size:14px;line-height:1.4;margin-bottom:9px;color:#634413}
+.demo #playExample{margin-top:14px;min-width:162px}
+#sampleUnmute{background:var(--sun);color:var(--ink);margin:0 0 8px 10px}
+@media(max-width:400px){#lessonChoice button{padding:5px 9px}#lessonChoice{font-size:13px}}

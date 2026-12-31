@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {brandFiles} from './brand.mjs';
 import {posters} from './art.mjs';
 import {examples,pathsToExamples,exampleBody,sampleTools} from './examples.mjs';
-import {templates} from './templates.mjs';
+import {templates,editorTemplate} from './templates.mjs';
 import {icon as i} from './icons.mjs';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const root='kit-static/', host='https://stickmankit.com', live=process.argv.includes('--public');
@@ -13,7 +13,7 @@ execFileSync(process.execPath,['preview/build.mjs','--kit']);
 const write=(path,content)=>writeFileSync(root+path,content);
 mkdirSync(root+'first-run',{recursive:true});
 for(let n=1;n<=5;n++)copyFileSync('site/first-run/'+n+'.wav',root+'first-run/'+n+'.wav');
-for(const file of ['analytics.mjs','key.mp4','kit.css','kit.mjs','logo.svg','templates.mjs','icons.mjs','stage.mjs','pages.mjs']) copyFileSync('site/'+file,root+file);
+for(const file of ['analytics.mjs','key.mp4','kit.css','kit.mjs','logo.svg','templates.mjs','icons.mjs','stage.mjs','lessons.mjs','lesson-stage.mjs','voice-level.mjs','pages.mjs']) copyFileSync('site/'+file,root+file);
 for(const {id} of examples){
  for(const ext of ['.mp4','-cover.jpg'])copyFileSync('site/'+id+ext,root+id+ext);
 }
@@ -21,7 +21,7 @@ const dm='site/node_modules/@fontsource-variable/dm-sans/';
 copyFileSync(dm+'files/dm-sans-latin-wght-normal.woff2',root+'dm.woff2');
 copyFileSync(dm+'LICENSE',root+'dm-LICENSE.txt');
 await brandFiles(root);
-posters(root+'art');
+const boards=posters(root+'art');
 copyFileSync('site/key-cover.webp',root+'art/key-cover.webp');
 const editorDialog=readFileSync('preview/index.html','utf8').match(/<dialog id="editDialog"[\s\S]*?<\/dialog>/)[0];
 const guide='/how-to-make-stick-figure-animation/';
@@ -58,8 +58,8 @@ for(const {id,lines} of templates){
 const urls=[];
 function page(url,title,desc,body){
  const example=examples.find(e=>e.path===url);
- const cover=example?.id||'first-run';
  const home=url==='/',error=url==='/404.html';
+ const cover=example?.id||(home?editorTemplate().id:'first-run');
  const link=(path,label)=>'<a href="'+path+'" '+(path===url?'aria-current="page"':'')+'>'+label+'</a>';
  if(!error){urls.push(host+url);mkdirSync(root+url.slice(1),{recursive:true})}
  write(error?'404.html':url.slice(1)+'index.html',`<!doctype html>
@@ -68,7 +68,7 @@ For creators with five lines, the first screen is their editor.
 A numbered script faces a strip of frames with one shared playhead.
 Ink, sunlight and hand drawn margins grow from the scarf in the film.
 The same composition travels through preview and local export.
-On small screens the script leads straight into its player. -->
+On small screens the featured lesson opens above its script. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><meta name="description" content="${desc}">
 ${!live||error?'<meta name="robots" content="noindex,nofollow">':''}
@@ -82,7 +82,7 @@ ${live&&home?'<meta name="msvalidate.01" content="43A4AF45BBD0BE5F7D4DA2720F5FF6
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1">
 <link rel="icon" type="image/svg+xml" href="/logo.svg?v=1"><link rel="preload" href="/dm.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="${asset('kit.css')}"><script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"${home?`,"/kit.mjs":"${asset('kit.mjs')}","/templates.mjs":"${asset('templates.mjs')}"`:''}}}</script></head>
+<link rel="stylesheet" href="${asset('kit.css')}"><script type="importmap">{"imports":{"mediabunny":"/mediabunny.mjs"${home?`,"/kit.mjs":"${asset('kit.mjs')}","/templates.mjs":"${asset('templates.mjs')}","/voice-level.mjs":"${asset('voice-level.mjs')}","/lessons.mjs":"${asset('lessons.mjs')}","/lesson-stage.mjs":"${asset('lesson-stage.mjs')}","/plan.mjs":"${asset('plan.mjs')}","/process.mjs":"${asset('process.mjs')}"`:''}}}</script></head>
 <body data-kit data-templates="${templates.map(t=>t.id).join(' ')}"><a class="skip" href="#main">Skip to content</a>
 <header><div class="nav wrap">${brand}<nav>${link('/','Animation maker')}${link('/templates/','Templates')}${link(guide,'How to use')}</nav>
 ${home?'<button class="black" id="download" disabled>'+i('download',18)+'Export MP4</button>':example?'<a class="black" href="/?template='+example.id+'" data-example>Edit '+(example.width>example.height?'lesson':'Short')+' '+i('arrow',17)+'</a>':'<a href="/" class="black">Open maker '+i('arrow',17)+'</a>'}</div></header>
@@ -103,8 +103,8 @@ function cards(items, scripts=false){
  return '<div class="cards">'+items.map(t=>{
    const seconds=Math.round(t.lines.join(' ').split(/\s+/).length/2.5+4*.32+.45);
    return `<div class="story" data-category="${t.category}">
-    <a class="card" href="/?template=${t.id}"><div><img loading="lazy" width="768" height="432" src="/art/${t.id}.webp" alt=""><b>${i('arrow',19)}</b></div>
-    <h3>${t.title}</h3><span>${t.category} · ${t.ratio==='portrait'?'9:16':'16:9'} · ~${seconds}s</span></a>
+    <a class="card" href="/?template=${t.id}"><div><img loading="lazy" width="768" height="432" src="${asset('art/'+t.id+'.webp')}" alt=""><b>${i('arrow',19)}</b></div>
+    <h3>${t.title}</h3><span>${boards.has(t.id)?'Whiteboard':t.category} · ${t.ratio==='portrait'?'9:16':'16:9'} · ~${seconds}s</span></a>
     ${scripts?`<details><summary>Read script ${i('plus',15)}</summary>
       <ol>${t.lines.map(line=>'<li>'+line+'</li>').join('')}</ol>
       <a href="/?template=${t.id}">Use this script →</a></details>`:''}
@@ -115,17 +115,17 @@ const select=(label,id,icon,options)=>`<label>${label}<span class="select">${i(i
 const question=(title,answer)=>`<details><summary>${title}${i('plus')}</summary><p>${answer}</p></details>`;
 const close='<button class="square" data-close type="button" aria-label="Close">'+i('close')+'</button>';
 page('/','Free Stickman Animation Maker – No Watermark | StickmanKit','Make a stick figure video from five English lines. Edit individual scenes, add captions or a voiceover and export a free MP4 with no sign-up or watermark.',
-heading('Free Stickman '+accent('Animation')+' Maker','Edit five English lines to animate your story. Export a free MP4 with no sign-up or watermark.')+`
-<div class="workbench">
+heading('Free Stickman '+accent('Animation')+' Maker','Play the example, then edit five English lines. Export a free MP4 with no sign-up or watermark.')+`
+<div class="workbench featured">
 <section class="panel editor">
 <div class="sectionhead"><h2>${i('pen',23)}Your script</h2><button class="quiet" id="paste">${i('paste',16)}Paste script</button><button class="square" id="clear" aria-label="Clear script" title="Clear script">${i('reset',17)}</button></div>
-<form id="form"><div class="lines">${templates[0].lines.map((v,j)=>`<label class="row"><span>${j+1}</span><input aria-label="Scene ${j+1} narration" type="text" placeholder="Write scene ${j+1}…" required maxlength="130" value="${v}"></label>`).join('')}</div>
+<form id="form" inert><div class="lines">${editorTemplate().lines.map((v,j)=>`<label class="row"><span>${j+1}</span><input aria-label="Scene ${j+1} narration" type="text" placeholder="Write scene ${j+1}…" required maxlength="130" value="${v}"></label>`).join('')}</div>
 <textarea id="script" hidden></textarea>
 <p class="note inputHint">Use 5–19 words per line. Skip numbers and percentages.</p>
-<div class="options">${select('Style','style','art',[['color','Color doodle'],['bw','Ink'],['modern','Modern'],['whiteboard','Whiteboard']])}
-${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['bf_emma','Emma · UK'],['am_michael','Michael · US']])}</div>
+<div class="options">${select('Style','style','art',[['color','Color doodle'],['bw','Ink'],['modern','Modern'],['whiteboard','Marker']])}
+${select('Voice','voiceSel','mic',[['af_heart','Heart · US'],['bf_emma','Emma · UK'],['am_michael','Michael · US'],['','No voice']])}</div>
 <p class="note" id="voiceNote" hidden>New narration is generated on this device. The first download is about 90 MB. Choose No voice to skip it.</p>
-<button class="yellow" id="generate">${i('spark',22)}Animate video</button>
+<button class="yellow" id="generate" disabled>${i('spark',22)}Animate video</button>
 </form>
 <div class="status" role="status"><p id="message"></p><p id="sbErrors" hidden></p></div>
 </section>
@@ -133,11 +133,15 @@ ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['
 <div class="sectionhead"><h2>${i('movie',24)}Preview</h2><span id="sbStatus" class="sr"></span>
 <label class="ratio select">${i('frame',17)}<select id="ratio" aria-label="Aspect ratio"><option value="wide">16:9</option><option value="portrait">9:16</option></select>${i('down',16)}</label>
 <button id="expand" class="square" title="Expand preview" aria-label="Expand preview">${i('expand',19)}</button></div>
-<div class="stage"><canvas id="preview" width="1920" height="1080" aria-label="Video preview">Animated stick figure</canvas></div>
-<div class="transport"><button id="playBtn" disabled>▶ Play</button><span id="timeLabel">0:00 / 0:00</span><input id="scrub" type="range" min="0" max="0" step=".01" value="0" aria-label="Video position" disabled>
+<div id="lessonChoice" hidden><span>Lesson view</span><div role="group" aria-label="Lesson view"><button id="boardOn" aria-pressed="true">Whiteboard</button><button id="boardOff" aria-pressed="false">Classic</button></div></div>
+<div class="stage"><canvas id="preview" width="1920" height="1080" aria-label="Video preview">Animated stick figure</canvas>
+<button id="playStage" aria-label="Play preview" disabled>
+<span id="featureCover" hidden><img src="${asset('art/'+editorTemplate().id+'.webp')}" width="768" height="432" alt=""><span id="featurePlay" hidden>${i('play',17)}Play with sound · 16s</span></span>
+<span id="opening" role="status">Preparing preview…</span></button></div>
+<div class="transport"><button id="playBtn" aria-label="Play" disabled>${i('play',19)}</button><span id="timeLabel">0:00 / 0:00</span><input id="scrub" type="range" min="0" max="0" step=".01" value="0" aria-label="Video position" disabled>
 <button class="square" id="captions" aria-label="Captions" title="Captions" aria-pressed="true">${i('cc',21)}</button>
 <button class="square" id="sound" aria-label="Preview sound" title="Mute preview" aria-pressed="true">${i('audio',20)}</button></div>
-<div class="status" role="status"><p id="ttsStatus"></p><button id="skipVoice" hidden>Stop voice and use sound effects</button></div>
+<div class="status" role="status"><p id="lessonNote"></p><p id="soundStatus"></p><p id="ttsStatus"></p><button id="skipVoice" hidden>Cancel voice generation</button></div>
 <div class="hiddenTools" hidden><input id="sfxToggle" type="checkbox" checked><input id="sfxVol" value=".45"><button id="restartBtn"></button><button id="ttsBtn"></button><span id="durSource"></span><span id="metrics"></span><button id="focus"></button><button id="sample"></button></div>
 <ol id="sceneList" aria-label="Play or edit scenes"></ol><p id="review" class="note" hidden></p>
 <button class="black" id="mobileExport" disabled>${i('download',18)}Export MP4</button>
@@ -146,10 +150,10 @@ ${select('Voice','voiceSel','mic',[['','No voice'],['af_heart','Heart · US'],['
 <section class="suggest"><div class="sectionhead"><h2>Start with a template</h2><a href="/templates/">View all templates ${i('arrow',19)}</a></div>
 ${cards(['growth','phone','key','practice'].map(id=>templates.find(t=>t.id===id)))}${pathsToExamples()}</section>
 <section class="faq"><h2>Questions, answered</h2>
-${question('How do I turn a script into an animation?','Write five English lines with 5–19 words each. Skip numbers and percentages. Each line becomes a scene. Use concrete actions such as “She picks up the key.” Select Animate video, then use the pencil on a thumbnail to change a shot.')}
+${question('How do I turn a script into an animation?','Watch <a href="'+asset('growth.mp4')+'">a seed grow into a flower</a> in a 16-second whiteboard animation with English narration and captions. Write five English lines with 5–19 words each. Skip numbers and percentages. Each line becomes a scene. Select Animate video to preview your changes.')}
 ${question('Can I make a vertical video?','Yes. Choose 9:16 above the preview. Landscape uses a wider stage and can look different. Check the framing before exporting.')}
 ${question('Can I download a free MP4 without a watermark?','Yes. Choose Export MP4, select 720p or 1080p and click Download MP4. You do not need an account or credits. Save your video before leaving the page. Your script stays in this browser tab.')}
-${question('How are the scenes and voices made?','The editor matches your script to a library of actions and objects using rules. Every template comes with English narration. Select No voice for sound effects only. For new lines or another voice, press Play to generate narration on your device. Captions use estimated word timing.')}
+${question('How are the scenes and voices made?','The editor matches your script to a library of actions and objects using rules. Five connected steps about a growing seed, bouncing ball or spinning wheel can open as a 16:9 whiteboard lesson. Switch to Classic for manual scene direction. Every template comes with English narration. Select No voice for sound effects only. For new lines or another voice, press Play to generate narration on your device. Captions use estimated word timing.')}
 ${question('What if my download fails?','Use a current desktop browser with H.264 and AAC encoding support. Try 720p and No voice, keep the tab open, and check the download settings in your browser.')}
 </section>
 <dialog id="exportDialog" aria-labelledby="outTitle"><div class="sectionhead"><h2 id="outTitle">Export MP4</h2>${close}</div><p id="exportInfo"></p>
@@ -159,18 +163,18 @@ ${select('Quality','quality','frame',[['full','1080p · 30 fps'],['lite','720p �
 <progress id="exportProgress" max="1" value="0" hidden></progress><p id="exportStatus" role="status"></p><a id="save" hidden>Download again</a></dialog>
 <dialog id="pasteDialog" aria-labelledby="pasteTitle"><div class="sectionhead"><h2 id="pasteTitle">Paste your script</h2>${close}</div><p>Write five English lines, each with 5–19 words. Leave out numbers.</p><textarea id="batch" aria-label="Five lines" rows="8" maxlength="680"></textarea><p id="pasteError" role="alert"></p><button id="useLines" class="yellow">Use script</button></dialog>
 ${editorDialog}`);
-// Put the two watchable examples first without changing the default editor script.
+// Lead the gallery with the two walk-throughs.
 const featured=examples.map(e=>templates.find(t=>t.id===e.id));
 const gallery=[...featured,...templates.filter(t=>!featured.includes(t))];
 page('/templates/','Free Stick Figure Animation Templates | StickmanKit','Browse '+templates.length+' free stick figure templates for lessons, Shorts and stories. Read each script, edit a scene and download a watermark-free MP4 without signing up.',
-heading('Stick Figure '+accent('Templates'),'Choose from '+templates.length+' five-scene scripts. Select a picture to edit the story and export a free MP4.')+
+heading('Stick Figure '+accent('Templates'),'Choose from '+templates.length+' five-scene scripts. Each includes English narration. Select a picture to edit the story and export a free MP4.')+
 pathsToExamples()+
 '<div class="filters" role="group" aria-label="Filter templates">'+['All','Education','Productivity','Motivation','Storytelling'].map(a=>'<button aria-pressed="'+(a==='All')+'">'+a+'</button>').join('')+'</div>'+cards(gallery,true)+
 '<section class="faq"><h2>Using a stick figure animation template</h2>'+
-question('Which template works for a lesson or a short story?','For a 16:9 lesson, <a href="/stick-figure-explainer-video/">watch a seed grow</a> and try changing the third line. For a 9:16 Short, <a href="/stick-figure-animation-for-youtube-shorts/">watch two friends share a phone</a> and write a new ending. The <a href="/how-to-make-stick-figure-animation/">spare key tutorial</a> shows how to edit a scene and add narration.')+
+question('Which template works for a lesson or a short story?','For a narrated whiteboard lesson, try a <a href="/?template=bounce">bouncing ball</a> or a <a href="/?template=wheel">spinning wheel</a>. For a 16:9 lesson, <a href="/stick-figure-explainer-video/">watch a seed grow</a> and try changing the third line. For a 9:16 Short, <a href="/stick-figure-animation-for-youtube-shorts/">watch two friends share a phone</a> and write a new ending. The <a href="/how-to-make-stick-figure-animation/">spare key tutorial</a> shows how to edit a scene and add narration.')+
 question('What can I edit and download?','Each template opens with five editable lines and English narration. Choose No voice for sound effects only. Change the script, adjust a shot with the pencil, then export your own MP4 without an account or watermark. You can also download the finished sample videos from the lesson, Shorts and tutorial pages.')+
 '</section>');
-for(const example of examples)page(example.path,example.title,example.description,exampleBody(example,asset(example.id+'.mp4')));
+for(const example of examples)page(example.path,example.title,example.description,exampleBody(example,asset(example.id+'.mp4'),asset(example.id+'-cover.jpg')));
 const link='<a class="yellow" href="/?template=key#portrait">Edit this 9:16 story '+i('arrow')+'</a>';
 const article=(h,main)=>`<article><h1>${h}</h1>${main}</article>`;
 page(guide,'How to Make a Stick Figure Animation Without Drawing | StickmanKit','Make a short stickman video in your browser. Try a five-line sample, adjust the action, choose captions and export an MP4.',

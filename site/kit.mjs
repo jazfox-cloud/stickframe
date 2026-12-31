@@ -1,7 +1,11 @@
-import {templates} from './templates.mjs';
+import {audible} from './voice-level.mjs';
+export {levelReplacement} from './voice-level.mjs';
+import {templates,editorTemplate} from './templates.mjs';
 import {icon} from './icons.mjs';
 import {renderFrame} from '../src/renderer.mjs';
 import {getTheme} from '../src/theme.mjs';
+import {drawLesson} from './lesson-stage.mjs';
+export {planLesson} from './lessons.mjs';
 import {wideStage} from './stage.mjs';
 export {wideStage};
 export {changedEnding} from './templates.mjs';
@@ -22,11 +26,34 @@ export async function starterVoice({id,lines},cache){
   const clips=lines.map((line,i)=>{
     const samples=audio.getChannelData(0).slice(start,start+lengths[i]);
     start+=lengths[i];
-    if(!samples.some(x=>Math.abs(x)>.02))throw Error('Silent template audio');
+    if(!audible(samples))throw Error('Silent template audio');
     return ['af_heart\n'+line,{samples,sampleRate:audio.sampleRate}];
   });
   // Commit only after all five lines decode, so retry can't mix old and new takes.
   for(const [key,clip] of clips)cache.set(key,clip);
+}
+let boardPreferred=true,previousLesson=false;
+export const activeLesson=timeline=>wide()&&boardPreferred&&timeline?.lesson;
+export function paintLesson(ctx,timeline,index,time,style,includeCaption){
+  const lesson=activeLesson(timeline);
+  if(!lesson)return false;
+  drawLesson(ctx,lesson,index,time,style,includeCaption);
+  return true;
+}
+// A manual composition always wins. A narration-only edit can be re-planned
+// if all the earlier shots are still automatic.
+export function revisedLesson(raw,revised,i,fromScript,wasLesson){
+  const before=raw.scenes[i],after=revised.scenes[i];
+  const visuals=({_review,narration,...rest})=>JSON.stringify(rest);
+  if(visuals(before)!==visuals(after)){
+    after._customShot=true;
+    return revised;
+  }
+  if(before.narration===after.narration||raw.scenes.some(s=>s._customShot))return revised;
+  if(wasLesson||raw.scenes.some(s=>s.diagram?.type==='sequence'||s.diagram?.change==='rotate')){
+    return fromScript(revised.scenes.map(s=>s.narration).join('\n'));
+  }
+  return revised;
 }
 const time=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export function position(t,total,i){
@@ -37,12 +64,13 @@ export function position(t,total,i){
 }
 export function transport(on){
   const b=$('playBtn');
+  $('playStage').setAttribute('aria-label',on?'Pause preview':'Play preview');
   b.setAttribute('aria-label',on?'Pause':'Play');
   b.innerHTML=on?'<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><rect x="4" y="2" width="4" height="14" rx="1"/><rect x="11" y="2" width="4" height="14" rx="1"/></svg>':icon('play',19)
 }
 export function sync(busy,dirty,timeline){
   fields.forEach(el=>el.disabled=busy);
-  for(const id of ['paste','clear','expand','sound','captions','playBtn','scrub'])$(id).disabled=busy;
+  for(const id of ['paste','clear','expand','sound','captions','playBtn','scrub','playStage','boardOn','boardOff'])$(id).disabled=busy;
   $('download').disabled=busy||dirty||!timeline;
   $('exportBtn').disabled=busy||dirty||!timeline;
   const missing=$('voiceSel').value&&timeline?.scenes.some(s=>!s.audio);
@@ -51,23 +79,42 @@ export function sync(busy,dirty,timeline){
   $('generate').innerHTML=busy&& !$('exportDialog').open?'Preparing video…':icon('spark',22)+'Animate video';
   $('mobileExport').disabled=$('download').disabled;
   if(!timeline)return;
-  $('exportInfo').textContent=(wide()?'Landscape':'Portrait')+' · '+timeline.total.toFixed(1)+' seconds · '+(missing?'Press Play to prepare your voice.':$('voiceSel').value?'Narrated':'No narration');
+  $('opening').hidden=true;
+  $('featurePlay').hidden=busy||!!missing;
+  if(!$('featureCover').hidden&&!$('featurePlay').hidden)$('playStage').removeAttribute('aria-label');
+  soundStatus();
+  $('exportInfo').textContent=(wide()?'Landscape':'Portrait')+' · '+timeline.total.toFixed(1)+' seconds · '+(activeLesson(timeline)?'Whiteboard · ':'')+(missing?'Press Play to prepare your voice.':$('voiceSel').value?'Narrated':'No narration');
   if(missing)$('mobileExport').disabled=$('download').disabled=true;
 }
+export function soundStatus(){
+  $('soundStatus').textContent=!soundOn()?'Preview muted. Tap the speaker to hear it.':!$('voiceSel').value?'Sound effects only. Select a voice for narration.':'';
+}
 export function strip(timeline,raw,style){
+  const supported=!!timeline.lesson;
+  $('lessonChoice').hidden=!wide()||!supported;
+  $('boardOn').setAttribute('aria-pressed',String(boardPreferred));
+  $('boardOff').setAttribute('aria-pressed',String(!boardPreferred));
+  const note=$('lessonNote');
+  if(supported){
+    note.textContent=wide()?'':'Using Classic. Choose 16:9 to see the whiteboard.';
+  }else if(previousLesson){
+    note.textContent='Using Classic to match your changes. Review all five scenes before export.';
+  }
+  previousLesson=supported;
   const reviews=[];
   timeline.scenes.forEach(({prep,sceneDur},i)=>{
     const el=$('sceneList').children[i],btn=el.firstElementChild,edit=el.lastElementChild;
     const thumb=document.createElement('canvas');
     thumb.width=wide()?288:162;thumb.height=wide()?162:288;
     const c=thumb.getContext('2d');c.scale(.15,.15);
-    renderFrame(c,prep,raw.characters,sceneDur*.51,getTheme(style),0,wide()?{stage:wideStage}:{});
+    if(!paintLesson(c,timeline,i,sceneDur*.75,style,false))
+      renderFrame(c,prep,raw.characters,sceneDur*.51,getTheme(style),0,wide()?{stage:wideStage}:{});
     const n=document.createElement('b');n.textContent=i+1;
     btn.replaceChildren(thumb,n);
     btn.title='Play scene '+(i+1);
     edit.innerHTML=icon('pen',14);edit.title='Edit scene '+(i+1);
     el.children[1].hidden=true;
-    if(raw.scenes[i]._review)reviews.push(i+1);
+    if(!activeLesson(timeline)&&raw.scenes[i]._review)reviews.push(i+1);
   });
   $('review').hidden=!reviews.length;
   $('review').textContent='Check the artwork in '+(reviews.length>1?'scenes ':'scene ')+reviews.join(', ')+'. Use the pencil to edit a scene.';
@@ -80,9 +127,33 @@ export function showPlayer(){
   if(matchMedia('(max-width:880px)').matches)$('preview').scrollIntoView({block:'center'});
 }
 export function bind({stopPlayback,clearDownload,redraw,seek,fromScript,setSound}){
-  const template=templates.find(t=>t.id===new URLSearchParams(location.search).get('template'))||templates[0];
+  const template=editorTemplate(new URLSearchParams(location.search).get('template'));
+  const featured=template===editorTemplate();
+  const bench=document.querySelector('.workbench');
+  bench.classList.toggle('featured',featured);
+  // The cover belongs only to the untouched seed lesson. Use the live
+  // timeline from the first interaction, including seeking or keyboard edits.
+  if(featured){
+    $('featureCover').hidden=false;
+    const reveal=()=>{
+      $('featureCover').hidden=true;
+      $('playStage').setAttribute('aria-label','Play preview');
+      bench.removeEventListener('input',reveal,true);
+      bench.removeEventListener('click',interact,true);
+      $('form').removeEventListener('submit',reveal,true);
+    };
+    const interact=e=>{if(e.target.closest('button,input,select'))reveal()};
+    bench.addEventListener('input',reveal,true);
+    bench.addEventListener('click',interact,true);
+    $('form').addEventListener('submit',reveal,true);
+  }
   const initial=template.lines.join('\n');
   setLines(initial);
+  $('playStage').onclick=()=>$('playBtn').click();
+  for(const id of ['boardOn','boardOff'])$(id).onclick=()=>{
+    if(boardPreferred===(id==='boardOn'))return;
+    stopPlayback();clearDownload();boardPreferred=id==='boardOn';redraw();
+  };
   function update(){
     $('script').value=fields.map(el=>el.value.trim()).join('\n');
     $('script').dispatchEvent(new Event('input'));
@@ -144,7 +215,7 @@ export function bind({stopPlayback,clearDownload,redraw,seek,fromScript,setSound
     $('sound').setAttribute('aria-pressed',String(on));
     $('sound').title=on?'Mute preview':'Unmute preview';
     $('sound').innerHTML=icon(on?'audio':'mute',20);
-    setSound(on);
+    soundStatus();setSound(on);
   };
   return initial;
 }
