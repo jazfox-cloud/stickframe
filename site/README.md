@@ -44,3 +44,9 @@ After opt-in, the public site sets fixed GA4 campaign fields before the first pa
 Use GA4 session source / medium with session campaign. Compare recognized_referrer (an allowlisted site, including search providers), chatgpt_link (a tagged link), stickmankit_shorts and stickmankit_line5 separately. A shared link cannot prove who recommended it. Search provider referrals do not prove organic clicks. Use Search Console for Google Web clicks. Missing or ambiguous signals stay unassigned by the app. GA4 may apply its own session attribution. Do not infer sources from Direct or entry_page.
 
 Retain the existing X and Shorts event reports for same-visit actions. Test source classification with local fixtures first. On an approved release, verify the first request and processed session report separately, logging the test time, route and counts.
+
+### Video links
+
+Register each cut once in `site/clips.mjs`. Keep its code and ID permanent. A build writes both platform redirects and matching PNGs. For example, use `/yseed` and `/qr/yseed.png` on Shorts, `/tseed` and `/qr/tseed.png` on TikTok. Keep `channel_profile` on shared profiles. Use Pages routing to test redirects.
+
+Group the existing platform visit and export events by GA4 Content ID (`content_id`, Data API `contentId`). An approved ID stays with the referring video when the visitor changes templates in the same tab within 30 minutes. The handoff must reach the clicked internal destination within one minute. Report `profile` separately. Leave old events without a code unassigned. Query platform totals independently for distinct users. Exclude marked test page titles. Never sum platform exports with the general export event.

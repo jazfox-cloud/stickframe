@@ -16,6 +16,9 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   gtag('consent','default',{...ads,analytics_storage:'denied'});
   const page={page_location:canonical,page_referrer:'',page_title:document.title};
   const ids=new Set((document.body.dataset.templates||'').split(' '));
+  // Only the site's registered clip IDs may reach analytics. The selected
+  // template is a separate dimension and may change after the initial click.
+  const clipTargets=new Map((document.body.dataset.clips||'').split(' ').filter(Boolean).map(pair=>pair.split(':')));
   const sources=new Map([['/','maker'],['/templates/','gallery'],['/how-to-make-stick-figure-animation/','guide'],
     ['/stick-figure-explainer-video/','lesson'],['/stick-figure-animation-for-youtube-shorts/','short']]);
   const handoff='sk-next-template',videoHandoff='sk-next-shorts';
@@ -67,11 +70,14 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     if(utm.length){
       const one=k=>query.getAll('utm_'+k).length===1?query.get('utm_'+k):null;
       const content=one('content');
-      const numbered=/^\d{2}_([a-z-]+)$/.exec(content);
+      const profile=content==='channel_profile';
+      const templates=query.getAll('template');
+      const clip=clipTargets.has(content)&&(!templates.length||
+        (templates.length===1&&ids.has(templates[0])&&clipTargets.get(content)===templates[0]));
       const source=one('source'),platform=platforms.get(source);
       if(utm.length===4&&platform&&one('medium')==='organic_social'&&
-        one('campaign')===platform.name&&(content==='channel_profile'||(numbered&&ids.has(numbered[1])))){
-        video={source,start:Date.now()};
+        one('campaign')===platform.name&&(profile||clip)){
+        video={source,start:Date.now(),code:profile?'profile':content};
         return campaign(source,'organic_social',platform.name);
       }
       if(utm.length===1&&one('source')==='chatgpt.com')
@@ -100,10 +106,13 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
         const record=JSON.parse(pending);
         // Previous pages only handed off YouTube. New records put the platform
         // first so an old editor cannot treat a TikTok visit as a Shorts visit.
-        if(Array.isArray(record)&&record.length===3)record.unshift('youtube');
-        const [source,start,to,click]=record;
-        if(record.length===4&&platforms.has(source)&&to===path+location.search&&
-          recent(click,navigationLimit)&&recent(start,campaignWindow))video={source,start};
+        if(Array.isArray(record)){
+          if(record.length===3)record.unshift('youtube');
+          const [source,start,to,click,code]=record;
+          const valid=record.length===4||(record.length===5&&(code==='profile'||clipTargets.has(code)));
+          if(valid&&platforms.has(source)&&to===path+location.search&&click>=start&&
+            recent(click,navigationLimit)&&recent(start,campaignWindow))video={source,start,code};
+        }
       }
     }catch{}
     try{
@@ -116,6 +125,10 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
   }
   function track(name,params={}){
     if(enabled)gtag('event',name,{...page,...entry,...params,send_to:id});
+  }
+  function trackVideo(action){
+    // Old handoffs contain no clip information. Never infer it from the export.
+    track(platforms.get(video.source)[action],video.code?{content_id:video.code}:{});
   }
   function enable(){
     if(enabled)return;
@@ -132,7 +145,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     gtag('config',id,settings);
     track('page_view');
     if(challengeAt)track('x_challenge_visit');
-    if(video&&attribution)track(platforms.get(video.source).visit);
+    if(video&&attribution)trackVideo('visit');
     const tag=document.createElement('script');
     tag.async=true;tag.referrerPolicy='no-referrer';
     tag.src='https://www.googletagmanager.com/gtag/js?id='+id;
@@ -186,7 +199,9 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
     const sameTab=!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!a.target;
     if(sameTab&&video&&recent(video.start,campaignWindow)&&(selected||paths.includes(href))){
       const to=selected?'/?template='+selected:href;
-      try{sessionStorage.setItem(videoHandoff,JSON.stringify([video.source,video.start,to,Date.now()]))}catch{}
+      const record=[video.source,video.start,to,Date.now()];
+      if(video.code)record.push(video.code);
+      try{sessionStorage.setItem(videoHandoff,JSON.stringify(record))}catch{}
     }
     if(selected&&sources.has(path)){
       if(sameTab){
@@ -210,7 +225,7 @@ if(prompt&&manage&&location.origin===origin&&paths.includes(path)&&canonical===o
         countEnding();
         if(event==='video_export_ready')track('x_export_ready');
       }
-      if(event==='video_export_ready'&&video&&recent(video.start,campaignWindow))track(platforms.get(video.source).ready);
+      if(event==='video_export_ready'&&video&&recent(video.start,campaignWindow))trackVideo('ready');
     });
   }
 }

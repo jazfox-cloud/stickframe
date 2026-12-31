@@ -34,7 +34,8 @@ test('index directives match the build, pages have local assets and valid links'
   const live=process.env.KIT_PUBLIC==='1';
   if(live){
     assert.match(read('robots.txt'),/User-agent: \*\nAllow: \/\nSitemap: https:\/\/stickmankit\.com\/sitemap.xml/);
-    assert.doesNotMatch(read('_headers'),/X-Robots-Tag: noindex/);
+    assert.doesNotMatch(read('_headers').split('/qr/*')[0],/X-Robots-Tag: noindex/);
+    assert.ok(read('_headers').includes('/qr/*\n  X-Robots-Tag: noindex'));
   }else{
   assert.match(read('robots.txt'),/Disallow: \//);
   assert.match(read('_headers'),/X-Robots-Tag: noindex/);
@@ -116,7 +117,7 @@ function consent(origin='https://stickmankit.com',pathname='/',sessionStorage=ne
   const el=k=>elements[k]??={hidden:true,focus(){}};
   // 'allow' in the fixture means a current grant. Use 'legacy' for the pre-source format.
   if(prior)values['sk-analytics-v1']=prior==='allow'?'allow-v2':prior==='legacy'?'allow':prior;
-  const document={get referrer(){return refer()},body:{dataset:{templates:templates.map(t=>t.id).join(' ')}},set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
+  const document={get referrer(){return refer()},body:{dataset:{clips:read('index.html').match(/data-clips="([^"]+)"/)?.[1],templates:templates.map(t=>t.id).join(' ') }},set cookie(value){expired.push(value)},title:'Maker',querySelector:()=>({href:'https://stickmankit.com'+pathname}),
     getElementById:el,createElement:()=>({}),head:{appendChild:n=>tags.push(n.src)},addEventListener:window.addEventListener};
   const localStorage={getItem:k=>values[k],setItem:(k,v)=>values[k]=v};
   runInNewContext(read('analytics.mjs'),{window,document,localStorage,URL,URLSearchParams,Date:clock,sessionStorage:{getItem:k=>sessionStorage.get(k),setItem:(k,v)=>sessionStorage.set(k,v),removeItem:k=>sessionStorage.delete(k)},location:{origin,pathname,search,hash:'#private'}});
@@ -767,4 +768,94 @@ test('native mute and zero volume offer an explicit recovery, never forced sound
  assert.equal(player.muted,false);assert.equal(player.volume,1);assert.ok(unmute.hidden);
  player.volume=0;listeners.volumechange();
  assert.equal(unmute.hidden,false);
+});
+const clipRows=c=>Array.from(c.events().filter(r=>r[0]==='event'&&/^(yt_shorts|tiktok)_/.test(r[1])),r=>[r[1],r[2].content_id]);
+
+test('a clip visit keeps its own identity at export, separate from the template that gets chosen',()=>{
+  const tab=new Map(),arrival=consent(undefined,'/',tab,shortsQuery.replace('channel_profile','wb_seed')+'&template=growth');
+  assert.equal(arrival.tags.length,0);
+  arrival.el('accept').onclick();arrival.el('accept').onclick();
+  assert.deepEqual(clipRows(arrival),[['yt_shorts_visit','wb_seed']]);
+  follow(arrival,'/templates/');
+  const gallery=consent(undefined,'/templates/',tab,'','allow');
+  follow(gallery,'/?template=bounce');
+  const make=consent(undefined,'/',tab,'?template=bounce','allow');
+  make.listeners.animation_preview();make.listeners.editor_first_play();
+  assert.deepEqual([...clipRows(gallery),...clipRows(make)],[]);
+  for(let i=0;i<2;i++)make.listeners.video_export_ready({detail:'sensitive-filename.mp4'});
+  assert.deepEqual(clipRows(make),Array(2).fill(['yt_shorts_export_ready','wb_seed']));
+  assert.equal(make.events().at(-1)[2].item_id,'bounce');
+  assert.equal(make.events().filter(r=>r[1]==='video_export_ready').length,2);
+  assert.equal(tab.size,0);
+  assert.doesNotMatch(JSON.stringify([...arrival.events(),...gallery.events(),...make.events()]),/utm_|sensitive|template=|private|\.mp4/);
+});
+
+test('profile traffic is a separate bucket and other sources never get a fabricated clip',()=>{
+  for(const [query,expected] of [[shortsQuery,'profile'],[tiktokQuery,'profile'],[tiktokQuery.replace('channel_profile','03_growth'),'03_growth']]){
+    const c=consent(undefined,'/',new Map(),query+'&template=growth','allow');
+    c.listeners.video_export_ready();
+    assert.deepEqual(clipRows(c).map(r=>r[1]),[expected,expected]);
+    assert.equal(c.events().find(r=>r[1]==='page_view')[2].content_id,undefined);
+  }
+  for(const q of ['?template=growth','?utm_content=wb_seed',challenge,'?utm_source=chatgpt.com']){
+    const c=consent(undefined,'/',new Map(),q,'allow',Date,()=> 'https://www.youtube.com/shorts/foo');
+    c.listeners.video_export_ready();assert.deepEqual(clipRows(c),[]);
+  }
+});
+
+test('clip labels reject unknown, wrong and ambiguous tags, never echoing arbitrary input',()=>{
+  const q=tiktokQuery.replace('channel_profile','wb_ball');
+  for(const query of [q+'&template=wheel',q+'&template=bounce&template=bounce',q+'&UTM_CONTENT=wb_seed',q+'&challenge=x5',q+'&ttclid=test',
+      q.replace('wb_ball','99_bounce'),q.replace('wb_ball','profile'),q.replace('wb_ball','secret'),q.replace('wb_ball','wb_ball%0a'),q.replace('wb_ball','WB_ball')]){
+    const c=consent(undefined,'/',new Map(),query,'allow');c.listeners.video_export_ready();
+    assert.deepEqual(clipRows(c),[],query);assert.doesNotMatch(JSON.stringify(c.events()),/secret|utm_/);
+  }
+});
+
+test('clip handoff resists expired, edited, disallowed and superseded records',()=>{
+  const initial=tiktokQuery.replace('channel_profile','wb_wheel');
+  for(const kind of ['boundary','denied','withdrawn','tampered','new clip','new channel','unknown campaign','new tab','stale click','valid']){
+    let time=Date.now();class Clock extends Date{static now(){return time}}
+    const tab=new Map(),c=consent(undefined,'/',tab,initial,kind==='denied'?'deny':'allow',Clock);
+    follow(c,'/templates/');
+    if(kind==='withdrawn')c.el('decline').onclick();
+    if(kind==='denied'||kind==='withdrawn')assert.equal(tab.size,0);
+    if(kind==='tampered')tab.set('sk-next-shorts',tab.get('sk-next-shorts').replace('wb_wheel','secret'));
+    if(kind==='stale click')time+=60000;
+    const query=kind==='new clip'?initial.replace('wb_wheel','wb_ball'):kind==='new channel'?shortsQuery:kind==='unknown campaign'?'?utm_source=unknown':'';
+    const page=consent(undefined,'/templates/',kind==='new tab'?new Map():tab,query,'allow',Clock);
+    time+=kind==='boundary'?1800000:1799999;
+    page.listeners.video_export_ready();
+    const expected={'valid':[['tiktok_export_ready','wb_wheel']],'new clip':[['tiktok_visit','wb_ball'],['tiktok_export_ready','wb_ball']],'new channel':[['yt_shorts_visit','profile'],['yt_shorts_export_ready','profile']]};
+    assert.deepEqual(clipRows(page),expected[kind]||[],kind);
+    assert.doesNotMatch(JSON.stringify(page.events()),/secret/);
+  }
+});
+
+test('catalogued short links, legacy links and QR files agree with both platforms',()=>{
+  const redirects=read('_redirects').trim().split('\n').map(s=>s.split(' '));
+  const codes=new Set(),ids=new Set();
+  for(const [from,target,status] of redirects){
+    assert.equal(status,'302');assert.match(from,/^\/[yt][a-z0-9]+\/?$/);
+    const link=new URL(target,'https://stickmankit.com');
+    assert.equal(link.origin,'https://stickmankit.com');
+    const id=link.searchParams.get('utm_content'),prefix=from.startsWith('/y')?'yt_shorts':'tiktok';
+    const c=consent(undefined,link.pathname,new Map(),link.search,'allow');
+    c.listeners.video_export_ready();assert.deepEqual(clipRows(c),[[prefix+'_visit',id],[prefix+'_export_ready',id]]);
+    if(from.endsWith('/'))continue;
+    assert.ok(!codes.has(from));codes.add(from);ids.add(prefix+'/'+id);
+    assert.ok(redirects.some(([path,to])=>path===from+'/'&&to===target));
+    const png=readFileSync(new URL('qr'+from+'.png',root));
+    assert.equal(png.subarray(1,4).toString(),'PNG');assert.ok(png.readUInt32BE(16)>=512);
+    assert.equal(png.readUInt32BE(16),png.readUInt32BE(20));
+  }
+  assert.equal(codes.size,34);assert.equal(ids.size,34);
+  for(const [suffix,key,id] of [['seed','growth','wb_seed'],['ball','bounce','wb_ball'],['wheel','wheel','wb_wheel']]){
+    for(const source of ['y','t']){
+      const dest=new URL(redirects.find(([path])=>path==='/'+source+suffix)[1],'https://stickmankit.com');
+      assert.equal(dest.searchParams.get('template'),key);assert.equal(dest.searchParams.get('utm_content'),id);
+    }
+  }
+  assert.match(read('privacy/index.html'),/video code/i);
+  assert.doesNotMatch(read('sitemap.xml'),/utm_content|\/qr\//);
 });
